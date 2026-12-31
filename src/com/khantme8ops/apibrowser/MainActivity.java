@@ -43,13 +43,16 @@ import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Outline;
 import android.view.ViewOutlineProvider;
-import org.json.JSONArray;
 import java.io.BufferedReader;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.io.ByteArrayOutputStream;
+import org.json.JSONArray;
 
 import org.json.JSONObject;
 
@@ -689,6 +692,19 @@ public class MainActivity extends Activity {
         sLp.setMargins(0, dp(12), 0, dp(12));
         sheet.addView(scroll, sLp);
 
+        Button test = new Button(this);
+        test.setText("🧪 စမ်းသပ်မယ်");
+        test.setTextColor(Color.WHITE);
+        test.setTextSize(14);
+        test.setTypeface(Typeface.DEFAULT_BOLD);
+        test.setAllCaps(false);
+        test.setBackground(gradient());
+        test.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout.LayoutParams testLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        testLp.setMargins(0, 0, 0, dp(10));
+        sheet.addView(test, testLp);
+
         Button copy = new Button(this);
         copy.setText("URL ကူးမယ်");
         copy.setTextColor(Color.WHITE);
@@ -708,6 +724,7 @@ public class MainActivity extends Activity {
             w.setBackgroundDrawable(rounded(PANEL, BORDER, 16));
             w.setGravity(Gravity.BOTTOM);
         }
+        test.setOnClickListener(v -> { dialog.dismiss(); openTester(r); });
         copy.setOnClickListener(v -> {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("url", r.url));
@@ -1453,5 +1470,329 @@ public class MainActivity extends Activity {
             w.setGravity(Gravity.BOTTOM);
         }
         dialog.show();
+    }
+
+    // ================= API tester =================
+
+    private String guessMethod(Req r) {
+        String m = r.method == null ? "" : r.method.toUpperCase(Locale.US);
+        if (m.equals("GET") || m.equals("POST") || m.equals("PUT") || m.equals("DELETE"))
+            return m;
+        String u = r.url == null ? "" : r.url.toLowerCase(Locale.US);
+        if (u.contains("login") || u.contains("otp") || u.contains("search")
+                || u.contains("player") || u.contains("browse") || u.contains("next")
+                || u.contains("register") || u.contains("signup") || u.contains("auth"))
+            return "POST";
+        return "GET";
+    }
+
+    private String templateBody(String url) {
+        String u = url == null ? "" : url.toLowerCase(Locale.US);
+        List<String> fields = new ArrayList<>();
+        if (u.contains("otp") || u.contains("phone")) fields.add("\"phone\": \"\"");
+        if (u.contains("email")) fields.add("\"email\": \"\"");
+        if (u.contains("username") || u.contains("login") || u.contains("signin"))
+            fields.add("\"username\": \"\"");
+        if (u.contains("password") || u.contains("login") || u.contains("signin")
+                || u.contains("register") || u.contains("signup"))
+            fields.add("\"password\": \"\"");
+        if (u.contains("search") || u.contains("youtubei"))
+            fields.add("\"query\": \"\"");
+        if (u.contains("player") || u.contains("video")) fields.add("\"videoId\": \"\"");
+        if (u.contains("browse")) fields.add("\"browseId\": \"\"");
+        if (u.contains("playlist")) fields.add("\"playlistId\": \"\"");
+        if (u.contains("comment")) fields.add("\"comment\": \"\"");
+        if (fields.isEmpty()) fields.add("\"id\": \"\"");
+        StringBuilder sb = new StringBuilder("{\n");
+        for (int i = 0; i < fields.size(); i++) {
+            sb.append("  ").append(fields.get(i));
+            if (i < fields.size() - 1) sb.append(",");
+            sb.append("\n");
+        }
+        sb.append("}");
+        return sb.toString();
+    }
+
+    private EditText testerField(String text, String hint, boolean mono) {
+        EditText e = new EditText(this);
+        e.setText(text);
+        e.setHint(hint);
+        e.setHintTextColor(MUTED);
+        e.setTextColor(TXT);
+        e.setTextSize(13);
+        if (mono) e.setTypeface(Typeface.MONOSPACE);
+        e.setBackground(rounded(CARD, BORDER, 12));
+        e.setPadding(dp(12), dp(10), dp(12), dp(10));
+        return e;
+    }
+
+    private void openTester(Req r) {
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundColor(PANEL);
+        sheet.setPadding(dp(18), dp(14), dp(18), dp(18));
+        TextView title = new TextView(this);
+        title.setText("🧪 API စမ်းသပ်မယ်");
+        title.setTextColor(TXT);
+        title.setTextSize(16);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        sheet.addView(title);
+        String host = "";
+        try { host = Uri.parse(r.url).getHost(); } catch (Exception ignored) {}
+        TextView target = settingSub("ပို့မယ့်နေရာ: " + (host == null ? r.url : host)
+                + "\n" + purposeLabel(r.method, r.url, r.payload));
+        sheet.addView(target);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, dp(10), 0, 0);
+
+        // Method selector
+        TextView mHead = settingSub("Method");
+        content.addView(mHead);
+        LinearLayout mRow = new LinearLayout(this);
+        mRow.setOrientation(LinearLayout.HORIZONTAL);
+        mRow.setPadding(0, dp(6), 0, dp(4));
+        String[] methods = {"GET", "POST", "PUT", "DELETE"};
+        Button[] mBtns = new Button[methods.length];
+        final String[] method = {guessMethod(r)};
+        for (int i = 0; i < methods.length; i++) {
+            final String mm = methods[i];
+            Button b = chip(mm, mm.equals(method[0]));
+            mBtns[i] = b;
+            b.setOnClickListener(v -> {
+                method[0] = mm;
+                for (int j = 0; j < methods.length; j++)
+                    styleChip(mBtns[j], methods[j].equals(mm));
+            });
+            mRow.addView(b);
+        }
+        content.addView(mRow);
+
+        content.addView(settingSub("URL"));
+        EditText urlField = testerField(r.url, "https://…", true);
+        urlField.setSingleLine(false);
+        LinearLayout.LayoutParams ufLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ufLp.setMargins(0, dp(6), 0, dp(10));
+        content.addView(urlField, ufLp);
+
+        // Headers
+        content.addView(settingSub("Headers"));
+        LinearLayout headerRows = new LinearLayout(this);
+        headerRows.setOrientation(LinearLayout.VERTICAL);
+        content.addView(headerRows);
+        List<EditText[]> headerFields = new ArrayList<>();
+        Runnable addHeaderRow = () -> {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            EditText k = testerField("", "Key", true);
+            k.setSingleLine(true);
+            EditText val = testerField("", "Value", true);
+            val.setSingleLine(true);
+            Button del = new Button(this);
+            del.setText("✕");
+            del.setTextColor(RED_TXT);
+            del.setAllCaps(false);
+            del.setBackgroundColor(Color.TRANSPARENT);
+            del.setMinWidth(0);
+            del.setMinimumWidth(0);
+            EditText[] pair = {k, val};
+            headerFields.add(pair);
+            del.setOnClickListener(v -> {
+                headerRows.removeView(row);
+                headerFields.remove(pair);
+            });
+            LinearLayout.LayoutParams kLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            kLp.setMargins(0, dp(6), dp(6), 0);
+            row.addView(k, kLp);
+            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f);
+            vLp.setMargins(0, dp(6), 0, 0);
+            row.addView(val, vLp);
+            row.addView(del);
+            headerRows.addView(row);
+        };
+        boolean hasPayload = r.payload != null && !r.payload.trim().isEmpty()
+                && !r.payload.startsWith("တွေ့တဲ့နေရာ");
+        addHeaderRow.run();
+        if (hasPayload || "POST".equals(method[0])) {
+            headerFields.get(0)[0].setText("Content-Type");
+            headerFields.get(0)[1].setText("application/json");
+        }
+        Button addHeader = new Button(this);
+        addHeader.setText("+ Header ထည့်မယ်");
+        addHeader.setTextColor(GREEN_TXT);
+        addHeader.setTextSize(13);
+        addHeader.setAllCaps(false);
+        addHeader.setBackgroundColor(Color.TRANSPARENT);
+        addHeader.setGravity(Gravity.START);
+        addHeader.setPadding(0, dp(6), 0, dp(4));
+        addHeader.setOnClickListener(v -> addHeaderRow.run());
+        content.addView(addHeader);
+
+        // Body
+        content.addView(settingSub("Body — ပို့မယ့် data (ကိုယ့်အချက်အလက် ကိုယ်ဖြည့်ပါ)"));
+        EditText bodyField = testerField(
+                hasPayload ? r.payload : templateBody(r.url), "{ }", true);
+        bodyField.setMinLines(4);
+        bodyField.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams bfLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bfLp.setMargins(0, dp(6), 0, dp(4));
+        content.addView(bodyField, bfLp);
+
+        TextView result = new TextView(this);
+        result.setTextColor(TXT);
+        result.setTextSize(12.5f);
+        result.setPadding(0, dp(12), 0, 0);
+        content.addView(result);
+        LinearLayout resultBox = new LinearLayout(this);
+        resultBox.setOrientation(LinearLayout.VERTICAL);
+        content.addView(resultBox);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.58));
+        sLp.setMargins(0, dp(6), 0, dp(12));
+        sheet.addView(scroll, sLp);
+
+        Button send = new Button(this);
+        send.setText("🚀 ပို့မယ်");
+        send.setTextColor(Color.WHITE);
+        send.setTextSize(15);
+        send.setTypeface(Typeface.DEFAULT_BOLD);
+        send.setAllCaps(false);
+        send.setBackground(gradient());
+        send.setPadding(dp(16), dp(13), dp(16), dp(13));
+        sheet.addView(send, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(sheet).create();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(rounded(PANEL, BORDER, 16));
+            w.setGravity(Gravity.BOTTOM);
+        }
+        send.setOnClickListener(v -> {
+            String url = urlField.getText().toString().trim();
+            if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                result.setText("⚠️ URL က https:// နဲ့ စရမယ်");
+                return;
+            }
+            List<String[]> headers = new ArrayList<>();
+            for (EditText[] pair : headerFields) {
+                String k = pair[0].getText().toString().trim();
+                String val = pair[1].getText().toString().trim();
+                if (!k.isEmpty()) headers.add(new String[]{k, val});
+            }
+            String body = bodyField.getText().toString();
+            send.setEnabled(false);
+            send.setText("ပို့နေတယ်… ⏳");
+            result.setText("");
+            resultBox.removeAllViews();
+            new Thread(() -> {
+                long t0 = System.currentTimeMillis();
+                String statusLine;
+                String respBody = "";
+                String respHeaders = "";
+                try {
+                    HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                    conn.setRequestMethod(method[0]);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(20000);
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setRequestProperty("User-Agent", DESKTOP_UA);
+                    for (String[] h : headers) conn.setRequestProperty(h[0], h[1]);
+                    if (!"GET".equals(method[0]) && !body.trim().isEmpty()) {
+                        conn.setDoOutput(true);
+                        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                        conn.setFixedLengthStreamingMode(bytes.length);
+                        try (java.io.OutputStream out = conn.getOutputStream()) {
+                            out.write(bytes);
+                        }
+                    }
+                    int code = conn.getResponseCode();
+                    long ms = System.currentTimeMillis() - t0;
+                    StringBuilder hb = new StringBuilder();
+                    for (java.util.Map.Entry<String, List<String>> e
+                            : conn.getHeaderFields().entrySet()) {
+                        if (e.getKey() != null)
+                            hb.append(e.getKey()).append(": ")
+                              .append(String.join(", ", e.getValue())).append("\n");
+                    }
+                    respHeaders = hb.toString().trim();
+                    InputStream in = code >= 400 ? conn.getErrorStream()
+                            : conn.getInputStream();
+                    if (in != null) {
+                        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) > 0 && bos.size() < 200_000)
+                            bos.write(buf, 0, n);
+                        in.close();
+                        respBody = bos.toString("UTF-8");
+                    }
+                    conn.disconnect();
+                    statusLine = (code >= 200 && code < 300 ? "✅ " : "⚠️ ")
+                            + "Status " + code + " — " + ApiExplainer.statusMeaning(code)
+                            + " • " + ms + "ms";
+                } catch (Exception e) {
+                    statusLine = "⚠️ ပို့လို့ မရဘူး — " + e.getMessage()
+                            + "\nInternet ရှိရဲ့လား၊ URL မှန်ရဲ့လား စစ်ကြည့်ပါ";
+                }
+                final String fStatus = statusLine;
+                final String fBody = prettyJson(respBody);
+                final String fHeaders = respHeaders;
+                runOnUiThread(() -> {
+                    send.setEnabled(true);
+                    send.setText("🚀 ပို့မယ်");
+                    result.setText(fStatus);
+                    resultBox.removeAllViews();
+                    if (!fHeaders.isEmpty())
+                        addDetailSection(resultBox, "Response Headers", fHeaders, true);
+                    if (!fBody.isEmpty()) {
+                        String shown = fBody.length() > 20000
+                                ? fBody.substring(0, 20000) + "\n… (ရှည်လို့ ဖြတ်ထားတယ်)"
+                                : fBody;
+                        addDetailSection(resultBox, "Response", shown, true);
+                        Button copyResp = new Button(this);
+                        copyResp.setText("Response ကူးမယ်");
+                        copyResp.setTextColor(GREEN_TXT);
+                        copyResp.setTextSize(13);
+                        copyResp.setAllCaps(false);
+                        copyResp.setBackground(rounded(CARD, BORDER, 12));
+                        copyResp.setPadding(dp(14), dp(10), dp(14), dp(10));
+                        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT);
+                        crLp.setMargins(0, dp(12), 0, 0);
+                        copyResp.setOnClickListener(vv -> {
+                            ClipboardManager cm = (ClipboardManager)
+                                    getSystemService(Context.CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(ClipData.newPlainText("response", fBody));
+                            Toast.makeText(this, "Response ကူးပြီးပြီ ✅",
+                                    Toast.LENGTH_SHORT).show();
+                        });
+                        resultBox.addView(copyResp, crLp);
+                    }
+                });
+            }).start();
+        });
+        dialog.show();
+    }
+
+    private String prettyJson(String body) {
+        if (body == null) return "";
+        String t = body.trim();
+        try {
+            if (t.startsWith("{")) return new JSONObject(t).toString(2);
+            if (t.startsWith("[")) return new JSONArray(t).toString(2);
+        } catch (Exception ignored) {}
+        return body;
     }
 }
