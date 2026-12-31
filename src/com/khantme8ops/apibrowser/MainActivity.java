@@ -7,10 +7,14 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -23,6 +27,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -30,6 +35,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
 
@@ -42,16 +48,26 @@ public class MainActivity extends Activity {
         String response = "";
     }
 
+    // Dark developer theme
+    private static final int BG = Color.parseColor("#0d1117");
+    private static final int PANEL = Color.parseColor("#161b22");
+    private static final int BORDER = Color.parseColor("#30363d");
+    private static final int GREEN = Color.parseColor("#238636");
+    private static final int GREEN_TXT = Color.parseColor("#3fb950");
+    private static final int BLUE_TXT = Color.parseColor("#58a6ff");
+    private static final int RED_TXT = Color.parseColor("#f85149");
+    private static final int TXT = Color.parseColor("#e6edf3");
+    private static final int MUTED = Color.parseColor("#8b949e");
+
     private WebView web;
     private EditText address;
     private ListView list;
-    private Button toggleBtn;
-    private Button filterBtn;
+    private TextView badge;
+    private Button chipApi;
+    private Button chipAll;
     private final List<Req> all = new ArrayList<>();
     private final List<Req> shown = new ArrayList<>();
-    private ArrayAdapter<String> adapter;
-    private final List<String> labels = new ArrayList<>();
-    private boolean panelVisible = true;
+    private ArrayAdapter<Req> adapter;
     private boolean apiOnly = true;
 
     private static final String HOOK_JS =
@@ -78,32 +94,130 @@ public class MainActivity extends Activity {
         "return XS.apply(this,arguments);};" +
         "})();";
 
+    // Burmese purpose classifier — specific rules before generic ones.
+    static String purposeLabel(String rawUrl) {
+        String u = rawUrl == null ? "" : rawUrl.toLowerCase(Locale.US);
+        String path = u;
+        try {
+            Uri uri = Uri.parse(rawUrl);
+            String p = uri.getPath();
+            if (p != null) path = p.toLowerCase(Locale.US);
+        } catch (Exception ignored) {}
+        String host = "";
+        try {
+            String h = Uri.parse(rawUrl).getHost();
+            if (h != null) host = h.toLowerCase(Locale.US);
+        } catch (Exception ignored) {}
+
+        if (path.contains("/search") || path.contains("search"))
+            return "🔍 ရှာဖွေတဲ့ API";
+        if (path.contains("/login") || path.contains("/auth")
+                || path.contains("/oauth") || path.contains("/token")
+                || path.contains("/signin") || path.contains("/sign_in"))
+            return "🔐 အကောင့်ဝင်တဲ့ API";
+        if (path.contains("/player") || path.contains("/stream")
+                || path.endsWith(".m3u8") || path.endsWith(".mp4")
+                || path.endsWith(".mp3") || path.endsWith(".m4a")
+                || path.endsWith(".webm") || path.contains("videoplayback"))
+            return "▶️ ဖွင့်ဖို့ stream ယူတဲ့ API";
+        if (path.contains("/next") || path.contains("/playlist")
+                || path.contains("/queue"))
+            return "⏭️ နောက်တစ်ခု/playlist ယူတဲ့ API";
+        if (path.contains("/comment"))
+            return "💬 မှတ်ချက်တွေ ယူတဲ့ API";
+        if (path.contains("/like") || path.contains("/favorite")
+                || path.contains("/favourite"))
+            return "❤️ Like/favorite API";
+        if (path.contains("/browse") || path.contains("/home")
+                || path.contains("/feed"))
+            return "🏠 Home data ယူတဲ့ API";
+        if (host.contains("ytimg") || host.contains("ggpht")
+                || path.contains("thumbnail")
+                || path.endsWith(".jpg") || path.endsWith(".jpeg")
+                || path.endsWith(".png") || path.endsWith(".webp")
+                || path.endsWith(".gif") || path.endsWith(".svg")
+                || path.endsWith(".ico"))
+            return "🖼️ ပုံယူတာ";
+        if (path.endsWith(".js") || path.endsWith(".css")
+                || path.endsWith(".woff") || path.endsWith(".woff2")
+                || path.endsWith(".ttf") || path.contains("/font"))
+            return "📄 Website ဖိုင်";
+        if (path.contains("/api/") || path.contains("youtubei")
+                || path.contains("/v1/") || path.contains("/v2/")
+                || path.contains("/graphql"))
+            return "🔌 API ခေါ်တာ";
+        return "❓ အခြား request";
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private GradientDrawable rounded(int fill, int stroke, int radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(dp(radiusDp));
+        if (stroke != 0) d.setStroke(Math.max(1, dp(1)), stroke);
+        return d;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.WHITE);
+        root.setBackgroundColor(BG);
 
-        // Address bar
+        // ---- Address bar ----
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setPadding(12, 12, 12, 12);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(8), dp(10), dp(10), dp(10));
+
+        top.addView(navButton("‹", v -> { if (web.canGoBack()) web.goBack(); }));
+        top.addView(navButton("›", v -> { if (web.canGoForward()) web.goForward(); }));
+        top.addView(navButton("⟳", v -> web.reload()));
+
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setBackground(rounded(PANEL, BORDER, 999));
+        pill.setPadding(dp(12), 0, dp(8), 0);
+        TextView lock = new TextView(this);
+        lock.setText("🔒");
+        lock.setTextSize(12);
+        pill.addView(lock);
         address = new EditText(this);
-        address.setText("https://music.youtube.com");
+        address.setText("music.youtube.com");
         address.setSingleLine(true);
         address.setTextSize(14);
+        address.setTextColor(TXT);
+        address.setHintTextColor(MUTED);
         address.setHint("website လိပ်စာ ရိုက်ပါ");
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        top.addView(address, alp);
+        address.setBackgroundColor(Color.TRANSPARENT);
+        address.setPadding(dp(6), dp(9), dp(4), dp(9));
+        address.setOnEditorActionListener((v, actionId, event) -> { loadAddress(); return true; });
+        pill.addView(address, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        pillLp.setMargins(dp(4), 0, dp(8), 0);
+        top.addView(pill, pillLp);
+
         Button go = new Button(this);
         go.setText("သွားမယ်");
+        go.setTextColor(Color.WHITE);
+        go.setTextSize(13);
+        go.setTypeface(Typeface.DEFAULT_BOLD);
+        go.setAllCaps(false);
+        go.setBackground(rounded(GREEN, 0, 999));
+        go.setPadding(dp(16), dp(9), dp(16), dp(9));
         go.setOnClickListener(v -> loadAddress());
         top.addView(go);
         root.addView(top);
 
-        // WebView
+        // ---- WebView ----
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -139,77 +253,212 @@ public class MainActivity extends Activity {
                 return null;
             }
         });
-        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        root.addView(web, wlp);
+        root.addView(web, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Bottom bar
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackgroundColor(Color.parseColor("#111827"));
-        bar.setPadding(8, 6, 8, 6);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        toggleBtn = barButton("Network (0)");
-        toggleBtn.setOnClickListener(v -> {
-            panelVisible = !panelVisible;
-            list.setVisibility(panelVisible ? View.VISIBLE : View.GONE);
-        });
-        bar.addView(toggleBtn);
-        filterBtn = barButton("API ပဲ");
-        filterBtn.setOnClickListener(v -> {
-            apiOnly = !apiOnly;
-            filterBtn.setText(apiOnly ? "API ပဲ" : "အားလုံး");
-            refresh();
-        });
-        bar.addView(filterBtn);
-        Button clear = barButton("ရှင်းမယ်");
+        // ---- Network panel ----
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(BG);
+
+        View handle = new View(this);
+        handle.setBackground(rounded(BORDER, 0, 99));
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(40), dp(4));
+        hLp.gravity = Gravity.CENTER_HORIZONTAL;
+        hLp.setMargins(0, dp(8), 0, dp(2));
+        panel.addView(handle, hLp);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(14), dp(6), dp(10), dp(6));
+        TextView title = new TextView(this);
+        title.setText("Network");
+        title.setTextColor(TXT);
+        title.setTextSize(14);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        head.addView(title);
+        badge = new TextView(this);
+        badge.setText("0");
+        badge.setTextColor(Color.WHITE);
+        badge.setTextSize(11);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setBackground(rounded(GREEN, 0, 999));
+        badge.setPadding(dp(8), dp(1), dp(8), dp(1));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bLp.setMargins(dp(8), 0, 0, 0);
+        head.addView(badge, bLp);
+
+        View spacer = new View(this);
+        head.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        chipApi = chip("API ပဲ", true);
+        chipApi.setOnClickListener(v -> setFilter(true));
+        head.addView(chipApi);
+        chipAll = chip("အားလုံး", false);
+        chipAll.setOnClickListener(v -> setFilter(false));
+        head.addView(chipAll);
+        Button clear = new Button(this);
+        clear.setText("ရှင်းမယ်");
+        clear.setTextColor(MUTED);
+        clear.setTextSize(12);
+        clear.setAllCaps(false);
+        clear.setBackgroundColor(Color.TRANSPARENT);
+        clear.setPadding(dp(6), dp(4), dp(6), dp(4));
         clear.setOnClickListener(v -> { all.clear(); refresh(); });
-        bar.addView(clear);
-        root.addView(bar);
+        head.addView(clear);
+        panel.addView(head);
 
-        // Network list
         list = new ListView(this);
-        list.setBackgroundColor(Color.parseColor("#F9FAFB"));
-        adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels) {
+        list.setBackgroundColor(BG);
+        list.setDivider(null);
+        list.setDividerHeight(0);
+        adapter = new ArrayAdapter<Req>(this, 0, shown) {
             @Override
             public View getView(int pos, View convert, ViewGroup parent) {
-                TextView tv = (TextView) super.getView(pos, convert, parent);
-                tv.setTextSize(12);
-                tv.setTypeface(Typeface.MONOSPACE);
-                tv.setPadding(16, 14, 16, 14);
-                Req r = shown.get(pos);
-                tv.setTextColor("api".equals(r.type) ? Color.parseColor("#065F46") : Color.parseColor("#374151"));
-                return tv;
+                return rowView(shown.get(pos));
             }
         };
         list.setAdapter(adapter);
         list.setOnItemClickListener((parent, view, pos, id) -> showDetail(shown.get(pos)));
-        int h = (int) (getResources().getDisplayMetrics().heightPixels * 0.34);
-        root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
+        int h = (int) (getResources().getDisplayMetrics().heightPixels * 0.36);
+        panel.addView(list, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, h));
+        root.addView(panel);
 
         setContentView(root);
         loadAddress();
     }
 
-    private Button barButton(String text) {
+    private Button navButton(String text, View.OnClickListener click) {
         Button b = new Button(this);
         b.setText(text);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(13);
-        b.setBackgroundColor(Color.parseColor("#1F2937"));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(4, 0, 4, 0);
-        b.setLayoutParams(lp);
+        b.setTextColor(MUTED);
+        b.setTextSize(18);
+        b.setAllCaps(false);
+        b.setBackgroundColor(Color.TRANSPARENT);
+        b.setPadding(dp(6), dp(4), dp(6), dp(4));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setOnClickListener(click);
         return b;
     }
 
+    private Button chip(String text, boolean on) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(12);
+        b.setAllCaps(false);
+        b.setPadding(dp(12), dp(5), dp(12), dp(5));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(4), 0, 0, 0);
+        b.setLayoutParams(lp);
+        styleChip(b, on);
+        return b;
+    }
+
+    private void styleChip(Button b, boolean on) {
+        if (on) {
+            b.setBackground(rounded(Color.parseColor("#1f6feb"), Color.parseColor("#1f6feb"), 999));
+            b.setTextColor(Color.WHITE);
+        } else {
+            b.setBackground(rounded(PANEL, BORDER, 999));
+            b.setTextColor(TXT);
+        }
+    }
+
+    private void setFilter(boolean api) {
+        apiOnly = api;
+        styleChip(chipApi, api);
+        styleChip(chipAll, !api);
+        refresh();
+    }
+
+    private View rowView(Req r) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(9), dp(14), dp(9));
+        row.setBackgroundColor(BG);
+
+        boolean error = r.status >= 400;
+        TextView method = new TextView(this);
+        method.setText(r.method == null ? "?" : r.method.toUpperCase(Locale.US));
+        method.setTextSize(10.5f);
+        method.setTypeface(Typeface.DEFAULT_BOLD);
+        int mColor;
+        int mBg;
+        if (error) {
+            mColor = RED_TXT; mBg = Color.parseColor("#3d1d1d");
+        } else if ("POST".equalsIgnoreCase(r.method)) {
+            mColor = BLUE_TXT; mBg = Color.parseColor("#12283f");
+        } else if ("GET".equalsIgnoreCase(r.method)) {
+            mColor = GREEN_TXT; mBg = Color.parseColor("#12351f");
+        } else {
+            mColor = RED_TXT; mBg = Color.parseColor("#3d1d1d");
+        }
+        method.setTextColor(mColor);
+        method.setBackground(rounded(mBg, 0, 6));
+        method.setPadding(dp(7), dp(3), dp(7), dp(3));
+        row.addView(method);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tLp.setMargins(dp(10), 0, dp(8), 0);
+        TextView urlTv = new TextView(this);
+        urlTv.setText(displayUrl(r.url));
+        urlTv.setTextColor(TXT);
+        urlTv.setTextSize(12);
+        urlTv.setTypeface(Typeface.MONOSPACE);
+        urlTv.setSingleLine(true);
+        urlTv.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(urlTv);
+        TextView label = new TextView(this);
+        label.setText(purposeLabel(r.url));
+        label.setTextColor(MUTED);
+        label.setTextSize(11.5f);
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(label);
+        row.addView(texts, tLp);
+
+        if (r.status > 0) {
+            TextView st = new TextView(this);
+            st.setText(String.valueOf(r.status));
+            st.setTextSize(11.5f);
+            st.setTypeface(Typeface.DEFAULT_BOLD);
+            st.setTextColor(r.status >= 200 && r.status < 300 ? GREEN_TXT : RED_TXT);
+            row.addView(st);
+        }
+        return row;
+    }
+
+    private String displayUrl(String url) {
+        if (url == null) return "";
+        try {
+            Uri u = Uri.parse(url);
+            String host = u.getHost();
+            if (host == null) return url;
+            StringBuilder sb = new StringBuilder(host);
+            if (u.getPath() != null) sb.append(u.getPath());
+            if (u.getQuery() != null) sb.append("?").append(u.getQuery());
+            return sb.toString();
+        } catch (Exception e) {
+            return url;
+        }
+    }
+
     private void loadAddress() {
-        String url = address.getText().toString().trim();
+        String url = address.getText().toString().trim().replace(" ", "");
         if (url.isEmpty()) return;
         if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            if (url.contains(".") && !url.contains(" ")) url = "https://" + url;
-            else url = "https://www.google.com/search?q=" + android.net.Uri.encode(url);
+            if (url.contains(".")) url = "https://" + url;
+            else url = "https://www.google.com/search?q=" + Uri.encode(url);
         }
         web.loadUrl(url);
     }
@@ -220,7 +469,6 @@ public class MainActivity extends Activity {
 
     private void addReq(Req r) {
         runOnUiThread(() -> {
-            // dedupe identical resource GETs in a row
             if (!all.isEmpty()) {
                 Req last = all.get(all.size() - 1);
                 if ("resource".equals(r.type) && last.url.equals(r.url) && last.method.equals(r.method)) return;
@@ -233,46 +481,91 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         shown.clear();
-        labels.clear();
         for (Req r : all) {
             if (apiOnly && !"api".equals(r.type)) continue;
             shown.add(r);
-            String st = r.status > 0 ? " " + r.status : "";
-            labels.add(r.method + st + "  " + r.url);
         }
         adapter.notifyDataSetChanged();
         long apiCount = 0;
         for (Req r : all) if ("api".equals(r.type)) apiCount++;
-        toggleBtn.setText("Network (" + apiCount + " API)");
-        if (panelVisible && !shown.isEmpty()) list.setSelection(shown.size() - 1);
+        badge.setText(String.valueOf(apiOnly ? apiCount : all.size()));
+        if (!shown.isEmpty()) list.setSelection(shown.size() - 1);
     }
 
     private void showDetail(Req r) {
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundColor(PANEL);
+        sheet.setPadding(dp(18), dp(14), dp(18), dp(18));
+
+        View handle = new View(this);
+        handle.setBackground(rounded(BORDER, 0, 99));
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(40), dp(4));
+        hLp.gravity = Gravity.CENTER_HORIZONTAL;
+        hLp.setMargins(0, 0, 0, dp(12));
+        sheet.addView(handle, hLp);
+
+        TextView title = new TextView(this);
+        title.setText((r.method == null ? "?" : r.method.toUpperCase(Locale.US))
+                + " — " + purposeLabel(r.url));
+        title.setTextColor(TXT);
+        title.setTextSize(15);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        sheet.addView(title);
+
         StringBuilder sb = new StringBuilder();
-        sb.append(r.method);
-        if (r.status > 0) sb.append("  •  Status ").append(r.status);
-        sb.append("\n\nURL\n").append(r.url);
-        if (r.payload != null && !r.payload.isEmpty()) sb.append("\n\nPayload (ပို့တာ)\n").append(r.payload);
-        if (r.response != null && !r.response.isEmpty()) sb.append("\n\nResponse (ပြန်ရတာ)\n").append(r.response);
-        if ("resource".equals(r.type)) sb.append("\n\n(ဒါက page resource — API အစစ်က အစိမ်းရောင်နဲ့ ပြထားတာတွေ)");
+        if (r.status > 0) sb.append("Status ").append(r.status)
+                .append(r.status >= 200 && r.status < 300 ? " OK ✅" : " ⚠️").append("\n\n");
+        sb.append("URL\n").append(r.url);
+        if (r.payload != null && !r.payload.isEmpty())
+            sb.append("\n\nPayload (ပို့တာ)\n").append(r.payload);
+        if (r.response != null && !r.response.isEmpty())
+            sb.append("\n\nResponse (ပြန်ရတာ)\n").append(r.response);
+        if ("resource".equals(r.type))
+            sb.append("\n\n(ဒါက page resource — API အစစ်တွေက Network စာရင်းထဲက အရောင်နဲ့ ပြထားတာတွေ)");
 
-        TextView tv = new TextView(this);
-        tv.setText(sb.toString());
-        tv.setTextSize(12);
-        tv.setTypeface(Typeface.MONOSPACE);
-        tv.setPadding(36, 24, 36, 24);
-        tv.setTextIsSelectable(true);
+        TextView body = new TextView(this);
+        body.setText(sb.toString());
+        body.setTextColor(TXT);
+        body.setTextSize(12);
+        body.setTypeface(Typeface.MONOSPACE);
+        body.setTextIsSelectable(true);
+        body.setBackground(rounded(BG, BORDER, 10));
+        body.setPadding(dp(12), dp(12), dp(12), dp(12));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(body);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.42));
+        sLp.setMargins(0, dp(12), 0, dp(12));
+        sheet.addView(scroll, sLp);
 
-        new AlertDialog.Builder(this)
-                .setTitle("Request အသေးစိတ်")
-                .setView(tv)
-                .setPositiveButton("URL ကူးမယ်", (d, w) -> {
-                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                    cm.setPrimaryClip(ClipData.newPlainText("url", r.url));
-                    Toast.makeText(this, "URL ကူးပြီးပြီ ✅", Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("ပိတ်မယ်", null)
-                .show();
+        Button copy = new Button(this);
+        copy.setText("URL ကူးမယ်");
+        copy.setTextColor(Color.WHITE);
+        copy.setTextSize(14);
+        copy.setTypeface(Typeface.DEFAULT_BOLD);
+        copy.setAllCaps(false);
+        copy.setBackground(rounded(GREEN, 0, 10));
+        copy.setPadding(dp(16), dp(12), dp(16), dp(12));
+        sheet.addView(copy, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(sheet)
+                .create();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(rounded(PANEL, BORDER, 16));
+            w.setGravity(Gravity.BOTTOM);
+        }
+        copy.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("url", r.url));
+            Toast.makeText(this, "URL ကူးပြီးပြီ ✅", Toast.LENGTH_SHORT).show();
+            dialog.dismiss();
+        });
+        dialog.show();
     }
 
     public class Bridge {
@@ -281,12 +574,11 @@ public class MainActivity extends Activity {
             try {
                 JSONObject o = new JSONObject(json);
                 Req r = new Req();
-                r.method = o.optString("method", "GET").toUpperCase();
+                r.method = o.optString("method", "GET").toUpperCase(Locale.US);
                 r.url = o.optString("url", "");
-                // resolve relative URLs against current page
                 if (r.url.startsWith("/")) {
                     try {
-                        android.net.Uri base = android.net.Uri.parse(web.getUrl());
+                        Uri base = Uri.parse(web.getUrl());
                         r.url = base.getScheme() + "://" + base.getHost() + r.url;
                     } catch (Exception ignored) {}
                 }
