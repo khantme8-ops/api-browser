@@ -40,6 +40,11 @@ import java.io.ByteArrayInputStream;
  */
 public class ApkAnalyzer {
 
+    /** Set by the app: false = Myanmar, true = English. */
+    public static boolean EN = false;
+
+    private static String t(String mm, String en) { return EN ? en : mm; }
+
     public interface Progress {
         void onProgress(String message);
     }
@@ -110,7 +115,8 @@ public class ApkAnalyzer {
                 }
             }
             if (!looksLikeApk) {
-                result.error = "APK ဖိုင် မဟုတ်ဘူး ထင်တယ် — AndroidManifest.xml / classes.dex မတွေ့ဘူး";
+                result.error = t("APK ဖိုင် မဟုတ်ဘူး ထင်တယ် — AndroidManifest.xml / classes.dex မတွေ့ဘူး",
+                        "This does not look like an APK — no AndroidManifest.xml / classes.dex found");
                 return result;
             }
             int done = 0;
@@ -118,7 +124,7 @@ public class ApkAnalyzer {
                 done++;
                 String name = e.getName();
                 if (progress != null && (done % 25 == 0 || name.toLowerCase(Locale.US).endsWith(".dex"))) {
-                    progress.onProgress("ခွဲဖတ်နေတယ်… " + name + " (" + done + "/" + entries.size() + ")");
+                    progress.onProgress(t("ခွဲဖတ်နေတယ်… ", "Analyzing… ") + name + " (" + done + "/" + entries.size() + ")");
                 }
                 if (stringsScanned >= MAX_STRINGS) break;
                 try {
@@ -129,7 +135,8 @@ public class ApkAnalyzer {
                 }
             }
         } catch (Exception ex) {
-            result.error = "ဖိုင်ဖတ်လို့ မရဘူး — APK ဖိုင် မှန်ရဲ့လား စစ်ကြည့်ပါ";
+            result.error = t("ဖိုင်ဖတ်လို့ မရဘူး — APK ဖိုင် မှန်ရဲ့လား စစ်ကြည့်ပါ",
+                    "Could not read the file — check it is a real APK");
             return result;
         }
 
@@ -325,7 +332,7 @@ public class ApkAnalyzer {
             String url = trimUrl(um.group());
             if (url == null) continue;
             String host = hostOf(url);
-            if (host == null || isJunkHost(host)) continue;
+            if (host == null || isJunkHost(host) || isBuildJunk(url)) continue;
             if (endpoints.add(url)) {
                 sourceOf.put(url, currentSource);
                 if (currentRecovered) recovered.add(url);
@@ -345,6 +352,7 @@ public class ApkAnalyzer {
             candidate = "/" + candidate;
         }
         if (candidate.startsWith("/") && candidate.length() <= 200
+                && !isBuildJunk(candidate)
                 && PATH_RE.matcher(candidate).matches()) {
             paths.add(candidate);
         }
@@ -404,6 +412,18 @@ public class ApkAnalyzer {
             if (label.length() < 2) return false;
         }
         return host.contains(".");
+    }
+
+    /** Build-machine paths baked into native libs — not real endpoints. */
+    static boolean isBuildJunk(String s) {
+        String u = s.toLowerCase(Locale.US);
+        return u.contains("/home/") || u.contains("studioprojects")
+                || u.contains(".cxx/") || u.contains("native-lib")
+                || u.contains("relwithdebinfo") || u.contains("arm64-v8a")
+                || u.contains("armeabi") || u.contains("/users/")
+                || u.contains("android-studio") || u.contains("/build/intermediates")
+                || u.contains(".cpp") || u.contains("/root/")
+                || u.contains("cmake") || u.contains("/.gradle/");
     }
 
     private boolean isJunkHost(String host) {

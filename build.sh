@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 : "${KEYSTORE_PASSWORD:?KEYSTORE_PASSWORD is not set}"
 : "${KEY_PASSWORD:?KEY_PASSWORD is not set}"
 KEY_ALIAS="${KEY_ALIAS:-apibrowser}"
-VERSION="${VERSION:-1.3.1}"
+VERSION="${VERSION:-1.4.0}"
 OUT="API-Browser-v${VERSION}.apk"
 
 BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
@@ -21,12 +21,15 @@ echo "android.jar: $JAR"
 rm -rf build && mkdir -p build/classes build/dex
 
 echo "== compile java =="
-javac -source 17 -target 17 -cp "$JAR" -d build/classes \
+mkdir -p build/lib
+for f in lib/*.jar.b64; do base64 -d "$f" > "build/lib/$(basename "$f" .b64)"; done
+LIBS=$(ls build/lib/*.jar | tr '\n' ':' | sed 's/:$//')
+javac -source 17 -target 17 -cp "$JAR:$LIBS" -d build/classes \
   src/com/khantme8ops/apibrowser/MainActivity.java src/com/khantme8ops/apibrowser/ApkAnalyzer.java src/com/khantme8ops/apibrowser/ApiExplainer.java
 
 echo "== dex =="
 "$BT/d8" --min-api 24 --lib "$JAR" --output build/dex \
-  $(find build/classes -name '*.class')
+  $(find build/classes -name '*.class') build/lib/*.jar
 
 echo "== package =="
 "$BT/aapt2" compile --dir res -o build/res.zip

@@ -69,3 +69,12 @@ workflow decrypts the keystore at build time and signs the APK.
 MIT — see [LICENSE](LICENSE).
 
 Developed by Hein Min Khant ([@khantme8-ops](https://github.com/khantme8-ops)).
+
+## v1.4.0
+
+- Clean light UI (iOS-settings style) with line icons, Light / Dark / System theme
+- Myanmar / English language switch
+- Shizuku integration: list installed apps and analyze their APK directly
+  (Shizuku API 13.1.5 vendored in `lib/`, Apache License 2.0)
+- Human-like usage guide for every endpoint, in Myanmar and English
+- Developer: Hein Min Khant
