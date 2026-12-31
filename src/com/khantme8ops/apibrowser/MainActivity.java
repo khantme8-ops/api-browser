@@ -535,6 +535,7 @@ public class MainActivity extends Activity {
             prefs.edit().remove("restoreUrl").apply();
         }
         loadAddress();
+        if (!prefs.getBoolean("introSeen", false)) showIntro(false);
         int restoreTab = prefs.getInt("restoreTab", 0);
         if (restoreTab != 0) {
             prefs.edit().remove("restoreTab").apply();
@@ -1279,6 +1280,167 @@ public class MainActivity extends Activity {
     }
 
 
+
+    // ================= Intro (onboarding) =================
+
+    private void showIntro(boolean replay) {
+        String[][] pages = {
+            {"ic_globe", s("API Browser မှ ကြိုဆိုပါတယ်", "Welcome to API Browser"),
+             s("Website တစ်ခုကို ဖွင့်လိုက်တာနဲ့ သူက နောက်ကွယ်မှာ ခေါ်နေတဲ့ "
+               + "API request တွေကို Network tab မှာ တိုက်ရိုက် မြင်ရမယ်။",
+               "Open any website and watch the API requests it makes "
+               + "behind the scenes, live in the Network tab.")},
+            {"ic_package", s("APK ခွဲခြမ်းမယ်", "Analyze APKs"),
+             s("APK ဖိုင်ကို ခွဲဖတ်ပြီး code ထဲမှာ ဝှက်ထားတဲ့ API လိပ်စာတွေကိုပါ "
+               + "ဖော်ထုတ်ပြပေးမယ်။",
+               "Reads an APK and uncovers the API addresses hidden "
+               + "inside its code.")},
+            {"ic_flask", s("စမ်းသပ်ပြီး နားလည်မယ်", "Test and understand"),
+             s("API တစ်ခုကို နှိပ်လိုက်ရင် ဘာလုပ်တာလဲ၊ ဘယ်လို သုံးရမလဲ ဆိုတာ "
+               + "လူလို ရှင်းပြပေးပြီး တိုက်ရိုက် စမ်းသပ်လို့လည်း ရတယ်။",
+               "Tap any API for a friendly explanation of what it does "
+               + "and how to use it — then test it right away.")},
+            {"ic_shield", s("Shizuku နဲ့ Proxy", "Shizuku and Proxy"),
+             s("Shizuku ချိတ်ရင် ဖုန်းထဲက app တွေကို တိုက်ရိုက် ခွဲခြမ်းလို့ရပြီး "
+               + "Proxy နဲ့ ကိုယ့်လိပ်စာကို ဝှက်ထားလို့ရတယ်။",
+               "Connect Shizuku to analyze installed apps directly, "
+               + "and hide your address behind a proxy.")},
+        };
+        final int[] page = {0};
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        root.setPadding(dp(28), dp(36), dp(28), dp(28));
+
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.END);
+        TextView skip = new TextView(this);
+        skip.setText(s("ကျော်မယ်", "Skip"));
+        skip.setTextColor(MUTED);
+        skip.setTextSize(14);
+        skip.setPadding(dp(10), dp(6), dp(2), dp(6));
+        topRow.addView(skip);
+        root.addView(topRow);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        root.addView(content, cLp);
+
+        LinearLayout dots = new LinearLayout(this);
+        dots.setOrientation(LinearLayout.HORIZONTAL);
+        dots.setGravity(Gravity.CENTER);
+        dots.setPadding(0, dp(10), 0, dp(20));
+        root.addView(dots);
+
+        Button next = new Button(this);
+        next.setTextColor(Color.WHITE);
+        next.setTextSize(15);
+        next.setTypeface(Typeface.DEFAULT_BOLD);
+        next.setAllCaps(false);
+        next.setBackground(gradient());
+        next.setPadding(dp(16), dp(14), dp(16), dp(14));
+        root.addView(next, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView credit = new TextView(this);
+        credit.setText(s("ဖန်တီးသူ — ", "Developer — ") + "Hein Min Khant");
+        credit.setTextColor(MUTED);
+        credit.setTextSize(12);
+        credit.setGravity(Gravity.CENTER);
+        credit.setPadding(0, dp(16), 0, 0);
+        root.addView(credit);
+
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(root).create();
+        dialog.setCancelable(false);
+        Window w = dialog.getWindow();
+        if (w != null) w.setBackgroundDrawable(rounded(BG, 0, 0));
+
+        Runnable finish = () -> {
+            prefs.edit().putBoolean("introSeen", true).apply();
+            dialog.dismiss();
+        };
+        skip.setOnClickListener(v -> finish.run());
+
+        Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            content.removeAllViews();
+            View spacer1 = new View(this);
+            content.addView(spacer1, new LinearLayout.LayoutParams(1, 0, 1f));
+            FrameLayout circle = new FrameLayout(this);
+            circle.setBackground(rounded(SOFT_GREEN, 0, 999));
+            ImageView iv = icon(pages[page[0]][0], 64, GREEN_TXT);
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(dp(64), dp(64));
+            ivLp.gravity = Gravity.CENTER;
+            circle.addView(iv, ivLp);
+            content.addView(circle, new LinearLayout.LayoutParams(dp(132), dp(132)));
+            TextView title = new TextView(this);
+            title.setText(pages[page[0]][1]);
+            title.setTextColor(TXT);
+            title.setTextSize(23);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setGravity(Gravity.CENTER);
+            title.setPadding(0, dp(28), 0, dp(10));
+            content.addView(title);
+            TextView desc = new TextView(this);
+            desc.setText(pages[page[0]][2]);
+            desc.setTextColor(MUTED);
+            desc.setTextSize(14.5f);
+            desc.setGravity(Gravity.CENTER);
+            desc.setLineSpacing(0, 1.4f);
+            content.addView(desc);
+            View spacer2 = new View(this);
+            content.addView(spacer2, new LinearLayout.LayoutParams(1, 0, 1.2f));
+            fadeIn(content);
+            dots.removeAllViews();
+            for (int i = 0; i < pages.length; i++) {
+                View dot = new View(this);
+                boolean on = i == page[0];
+                dot.setBackground(rounded(on ? GREEN : BORDER, 0, 999));
+                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                        dp(on ? 22 : 8), dp(8));
+                dLp.setMargins(dp(3), 0, dp(3), 0);
+                dots.addView(dot, dLp);
+            }
+            boolean last = page[0] == pages.length - 1;
+            next.setText(last ? s("စတင်မယ်", "Get started")
+                    : s("နောက်တစ်ခု", "Next"));
+            skip.setVisibility(last ? View.INVISIBLE : View.VISIBLE);
+        };
+        next.setOnClickListener(v -> {
+            if (page[0] < pages.length - 1) {
+                page[0]++;
+                render[0].run();
+            } else {
+                finish.run();
+            }
+        });
+        // swipe left/right
+        final float[] downX = {0};
+        root.setOnTouchListener((v, e) -> {
+            if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                downX[0] = e.getX();
+            } else if (e.getAction() == android.view.MotionEvent.ACTION_UP) {
+                float dx = e.getX() - downX[0];
+                if (dx < -dp(48) && page[0] < pages.length - 1) {
+                    page[0]++;
+                    render[0].run();
+                } else if (dx > dp(48) && page[0] > 0) {
+                    page[0]--;
+                    render[0].run();
+                }
+            }
+            return true;
+        });
+        render[0].run();
+        dialog.show();
+        if (w != null) w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT);
+    }
+
     // ================= Shizuku =================
     // Scope: list installed apps and read their APK for analysis only.
 
@@ -1972,6 +2134,12 @@ public class MainActivity extends Activity {
         devName.setTypeface(Typeface.DEFAULT_BOLD);
         devRow.addView(devName);
         about.addView(devRow);
+        about.addView(divider());
+        LinearLayout introRow = settingRow("ic_info",
+                s("Intro ပြန်ကြည့်မယ်", "Replay intro"), "",
+                icon("ic_chevron", 18, MUTED));
+        introRow.setOnClickListener(v -> showIntro(true));
+        about.addView(introRow);
         about.addView(divider());
         LinearLayout repoRow = settingRow("ic_globe",
                 s("GitHub repo ဖွင့်မယ်", "Open GitHub repo"),
