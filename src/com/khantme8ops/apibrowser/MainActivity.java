@@ -38,6 +38,18 @@ import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.Switch;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Outline;
+import android.view.ViewOutlineProvider;
+import org.json.JSONArray;
+import java.io.BufferedReader;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 
 import org.json.JSONObject;
 
@@ -60,15 +72,16 @@ public class MainActivity extends Activity {
     }
 
     // Dark developer theme
-    private static final int BG = Color.parseColor("#0d1117");
+    private static final int BG = Color.parseColor("#010409");
     private static final int PANEL = Color.parseColor("#161b22");
-    private static final int BORDER = Color.parseColor("#30363d");
+    private static final int CARD = Color.parseColor("#0d1117");
+    private static final int BORDER = Color.parseColor("#21262d");
     private static final int GREEN = Color.parseColor("#238636");
     private static final int GREEN_TXT = Color.parseColor("#3fb950");
     private static final int BLUE_TXT = Color.parseColor("#58a6ff");
     private static final int RED_TXT = Color.parseColor("#f85149");
     private static final int TXT = Color.parseColor("#e6edf3");
-    private static final int MUTED = Color.parseColor("#8b949e");
+    private static final int MUTED = Color.parseColor("#7d8590");
 
     private WebView web;
     private EditText address;
@@ -84,6 +97,17 @@ public class MainActivity extends Activity {
     private ScrollView apkScreen;
     private Button navWeb;
     private Button navApk;
+    private Button navHistory;
+    private ScrollView historyScreen;
+    private ScrollView settingsScreen;
+    private LinearLayout historyList;
+    private int currentTab = 0;
+    private SharedPreferences prefs;
+    private boolean desktopUa = true;
+    private boolean saveHistory = true;
+    private int previewLen = 2000;
+    private static final String DESKTOP_UA =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
     private TextView apkStatus;
     private LinearLayout apkResults;
     private EditText apkFilter;
@@ -93,7 +117,7 @@ public class MainActivity extends Activity {
     private static final String HOOK_JS =
         "(function(){if(window.__apiHooked)return;window.__apiHooked=true;" +
         "function send(o){try{ApiBridge.report(JSON.stringify(o));}catch(e){}}" +
-        "function trunc(s){if(!s)return '';s=String(s);return s.length>2000?s.substring(0,2000):s;}" +
+        "function trunc(s){if(!s)return '';s=String(s);var L=window.__apiPreviewLen||2000;return s.length>L?s.substring(0,L):s;}" +
         "var of=window.fetch;" +
         "if(of){window.fetch=function(input,init){" +
         "var url=(typeof input==='string')?input:(input&&input.url)||'';" +
@@ -131,16 +155,79 @@ public class MainActivity extends Activity {
         return d;
     }
 
+    private GradientDrawable gradient() {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{GREEN, Color.parseColor("#2ea043")});
+        d.setCornerRadius(dp(14));
+        return d;
+    }
+
+    private void fadeIn(View v) {
+        v.setAlpha(0f);
+        v.setTranslationY(dp(8));
+        v.animate().alpha(1f).translationY(0f).setDuration(220).start();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
+        prefs = getSharedPreferences("settings", MODE_PRIVATE);
+        desktopUa = prefs.getBoolean("desktopUa", true);
+        apiOnly = prefs.getBoolean("apiOnlyDefault", true);
+        saveHistory = prefs.getBoolean("saveHistory", true);
+        previewLen = prefs.getInt("previewLen", 2000);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
         websiteScreen = root;
+
+        // ---- Header ----
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(14), dp(10), dp(2));
+        TextView logo = new TextView(this);
+        logo.setText("⚡");
+        logo.setTextSize(19);
+        logo.setGravity(Gravity.CENTER);
+        GradientDrawable logoBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{GREEN, Color.parseColor("#2ea043")});
+        logoBg.setCornerRadius(dp(11));
+        logo.setBackground(logoBg);
+        header.addView(logo, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tiLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tiLp.setMargins(dp(10), 0, 0, 0);
+        TextView appName = new TextView(this);
+        appName.setText("API Browser");
+        appName.setTextColor(TXT);
+        appName.setTextSize(16);
+        appName.setTypeface(Typeface.DEFAULT_BOLD);
+        titles.addView(appName);
+        TextView sub = new TextView(this);
+        sub.setText("Network tab ပါတဲ့ browser");
+        sub.setTextColor(MUTED);
+        sub.setTextSize(11);
+        titles.addView(sub);
+        header.addView(titles, tiLp);
+        Button gear = new Button(this);
+        gear.setText("⚙️");
+        gear.setTextSize(19);
+        gear.setAllCaps(false);
+        gear.setBackgroundColor(Color.TRANSPARENT);
+        gear.setPadding(dp(8), dp(6), dp(8), dp(6));
+        gear.setMinWidth(0);
+        gear.setMinimumWidth(0);
+        gear.setOnClickListener(v -> showTab(3));
+        header.addView(gear);
+        root.addView(header);
 
         // ---- Address bar ----
         LinearLayout top = new LinearLayout(this);
@@ -155,7 +242,7 @@ public class MainActivity extends Activity {
         LinearLayout pill = new LinearLayout(this);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setBackground(rounded(PANEL, BORDER, 999));
+        pill.setBackground(rounded(CARD, BORDER, 14));
         pill.setPadding(dp(12), 0, dp(8), 0);
         TextView lock = new TextView(this);
         lock.setText("🔒");
@@ -182,7 +269,7 @@ public class MainActivity extends Activity {
         go.setTextSize(13);
         go.setTypeface(Typeface.DEFAULT_BOLD);
         go.setAllCaps(false);
-        go.setBackground(rounded(GREEN, 0, 999));
+        go.setBackground(gradient());
         go.setPadding(dp(16), dp(9), dp(16), dp(9));
         go.setOnClickListener(v -> loadAddress());
         top.addView(go);
@@ -197,7 +284,7 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setUserAgentString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
+        if (desktopUa) s.setUserAgentString(DESKTOP_UA);
         web.addJavascriptInterface(new Bridge(), "ApiBridge");
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
@@ -224,13 +311,31 @@ public class MainActivity extends Activity {
                 return null;
             }
         });
-        root.addView(web, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        FrameLayout webCard = new FrameLayout(this);
+        webCard.setBackground(rounded(CARD, BORDER, 18));
+        webCard.setClipToOutline(true);
+        webCard.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(18));
+            }
+        });
+        webCard.addView(web, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams wcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        wcLp.setMargins(dp(14), dp(2), dp(14), dp(10));
+        root.addView(webCard, wcLp);
 
         // ---- Network panel ----
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(BG);
+        panel.setBackground(rounded(CARD, BORDER, 18));
+        panel.setClipToOutline(true);
+        panel.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(18));
+            }
+        });
 
         View handle = new View(this);
         handle.setBackground(rounded(BORDER, 0, 99));
@@ -243,6 +348,11 @@ public class MainActivity extends Activity {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(14), dp(6), dp(10), dp(6));
+        View dot = new View(this);
+        dot.setBackground(rounded(GREEN_TXT, 0, 99));
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dotLp.setMargins(0, 0, dp(8), 0);
+        head.addView(dot, dotLp);
         TextView title = new TextView(this);
         title.setText("Network");
         title.setTextColor(TXT);
@@ -264,10 +374,10 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         head.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        chipApi = chip("API ပဲ", true);
+        chipApi = chip("API ပဲ", apiOnly);
         chipApi.setOnClickListener(v -> setFilter(true));
         head.addView(chipApi);
-        chipAll = chip("အားလုံး", false);
+        chipAll = chip("အားလုံး", !apiOnly);
         chipAll.setOnClickListener(v -> setFilter(false));
         head.addView(chipAll);
         Button clear = new Button(this);
@@ -282,7 +392,7 @@ public class MainActivity extends Activity {
         panel.addView(head);
 
         list = new ListView(this);
-        list.setBackgroundColor(BG);
+        list.setBackgroundColor(Color.TRANSPARENT);
         list.setDivider(null);
         list.setDividerHeight(0);
         adapter = new ArrayAdapter<Req>(this, 0, shown) {
@@ -293,10 +403,13 @@ public class MainActivity extends Activity {
         };
         list.setAdapter(adapter);
         list.setOnItemClickListener((parent, view, pos, id) -> showDetail(shown.get(pos)));
-        int h = (int) (getResources().getDisplayMetrics().heightPixels * 0.36);
+        int h = (int) (getResources().getDisplayMetrics().heightPixels * 0.30);
         panel.addView(list, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, h));
-        root.addView(panel);
+        LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        panelLp.setMargins(dp(14), 0, dp(14), dp(12));
+        root.addView(panel, panelLp);
 
         // ---- Outer layout: screens + bottom navigation ----
         LinearLayout outer = new LinearLayout(this);
@@ -308,6 +421,14 @@ public class MainActivity extends Activity {
         apkScreen = buildApkScreen();
         apkScreen.setVisibility(View.GONE);
         container.addView(apkScreen, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        historyScreen = buildHistoryScreen();
+        historyScreen.setVisibility(View.GONE);
+        container.addView(historyScreen, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        settingsScreen = buildSettingsScreen();
+        settingsScreen.setVisibility(View.GONE);
+        container.addView(settingsScreen, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         outer.addView(container, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -368,7 +489,7 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(9), dp(14), dp(9));
-        row.setBackgroundColor(BG);
+        row.setBackgroundColor(Color.TRANSPARENT);
 
         boolean error = r.status >= 400;
         TextView method = new TextView(this);
@@ -405,7 +526,7 @@ public class MainActivity extends Activity {
         texts.addView(urlTv);
         TextView label = new TextView(this);
         label.setText(purposeLabel(r.method, r.url, r.payload));
-        label.setTextColor(MUTED);
+        label.setTextColor(GREEN_TXT);
         label.setTextSize(11.5f);
         label.setMaxLines(2);
         label.setEllipsize(TextUtils.TruncateAt.END);
@@ -417,7 +538,10 @@ public class MainActivity extends Activity {
             st.setText(String.valueOf(r.status));
             st.setTextSize(11.5f);
             st.setTypeface(Typeface.DEFAULT_BOLD);
-            st.setTextColor(r.status >= 200 && r.status < 300 ? GREEN_TXT : RED_TXT);
+            boolean ok = r.status >= 200 && r.status < 300;
+            st.setTextColor(ok ? GREEN_TXT : RED_TXT);
+            st.setBackground(rounded(Color.parseColor(ok ? "#12351f" : "#3d1d1d"), 0, 999));
+            st.setPadding(dp(8), dp(3), dp(8), dp(3));
             row.addView(st);
         }
         return row;
@@ -449,7 +573,7 @@ public class MainActivity extends Activity {
     }
 
     private void inject() {
-        try { web.evaluateJavascript(HOOK_JS, null); } catch (Exception ignored) {}
+        try { web.evaluateJavascript("window.__apiPreviewLen=" + previewLen + ";" + HOOK_JS, null); } catch (Exception ignored) {}
     }
 
     private void addReq(Req r) {
@@ -618,7 +742,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (apkScreen.getVisibility() == View.VISIBLE) showTab(true);
+        if (currentTab != 0) showTab(0);
         else if (web.canGoBack()) web.goBack();
         else super.onBackPressed();
     }
@@ -628,14 +752,19 @@ public class MainActivity extends Activity {
     private LinearLayout buildBottomNav() {
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setBackgroundColor(PANEL);
-        nav.setPadding(0, dp(4), 0, dp(8));
+        nav.setBackgroundColor(CARD);
+        nav.setPadding(dp(14), dp(6), dp(14), dp(14));
         navWeb = navTab("🌐\nWebsite", true);
-        navWeb.setOnClickListener(v -> showTab(true));
+        navWeb.setOnClickListener(v -> showTab(0));
         nav.addView(navWeb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         navApk = navTab("📦\nAPK", false);
-        navApk.setOnClickListener(v -> showTab(false));
-        nav.addView(navApk, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        navApk.setOnClickListener(v -> showTab(1));
+        LinearLayout.LayoutParams midLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        midLp.setMargins(dp(10), 0, dp(10), 0);
+        nav.addView(navApk, midLp);
+        navHistory = navTab("🕘\nHistory", false);
+        navHistory.setOnClickListener(v -> showTab(2));
+        nav.addView(navHistory, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return nav;
     }
 
@@ -644,20 +773,31 @@ public class MainActivity extends Activity {
         b.setText(text);
         b.setTextSize(12);
         b.setAllCaps(false);
-        b.setBackgroundColor(Color.TRANSPARENT);
-        b.setTextColor(on ? GREEN_TXT : MUTED);
-        if (on) b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setPadding(0, dp(6), 0, dp(6));
+        b.setPadding(0, dp(9), 0, dp(9));
+        styleNavTab(b, on);
         return b;
     }
 
-    private void showTab(boolean website) {
-        websiteScreen.setVisibility(website ? View.VISIBLE : View.GONE);
-        apkScreen.setVisibility(website ? View.GONE : View.VISIBLE);
-        navWeb.setTextColor(website ? GREEN_TXT : MUTED);
-        navWeb.setTypeface(website ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        navApk.setTextColor(website ? MUTED : GREEN_TXT);
-        navApk.setTypeface(website ? Typeface.DEFAULT : Typeface.DEFAULT_BOLD);
+    private void styleNavTab(Button b, boolean on) {
+        b.setTextColor(on ? GREEN_TXT : MUTED);
+        b.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        b.setBackground(on ? rounded(Color.parseColor("#12291a"), 0, 14)
+                : rounded(Color.TRANSPARENT, 0, 14));
+    }
+
+    private void showTab(int tab) {
+        currentTab = tab;
+        websiteScreen.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
+        apkScreen.setVisibility(tab == 1 ? View.VISIBLE : View.GONE);
+        historyScreen.setVisibility(tab == 2 ? View.VISIBLE : View.GONE);
+        settingsScreen.setVisibility(tab == 3 ? View.VISIBLE : View.GONE);
+        styleNavTab(navWeb, tab == 0);
+        styleNavTab(navApk, tab == 1);
+        styleNavTab(navHistory, tab == 2);
+        View shown = tab == 0 ? websiteScreen : tab == 1 ? apkScreen
+                : tab == 2 ? historyScreen : settingsScreen;
+        fadeIn(shown);
+        if (tab == 2) renderHistory();
     }
 
     private ScrollView buildApkScreen() {
@@ -702,7 +842,7 @@ public class MainActivity extends Activity {
         pick.setTextSize(14);
         pick.setTypeface(Typeface.DEFAULT_BOLD);
         pick.setAllCaps(false);
-        pick.setBackground(rounded(GREEN, 0, 999));
+        pick.setBackground(gradient());
         pick.setPadding(dp(24), dp(11), dp(24), dp(11));
         LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -731,7 +871,7 @@ public class MainActivity extends Activity {
         apkFilter.setTextColor(TXT);
         apkFilter.setTextSize(13);
         apkFilter.setSingleLine(true);
-        apkFilter.setBackground(rounded(PANEL, BORDER, 999));
+        apkFilter.setBackground(rounded(CARD, BORDER, 14));
         apkFilter.setPadding(dp(16), dp(10), dp(16), dp(10));
         apkFilter.setVisibility(View.GONE);
         apkFilter.addTextChangedListener(new TextWatcher() {
@@ -783,6 +923,7 @@ public class MainActivity extends Activity {
                 }
                 // App info
                 String infoText = null;
+                String hLabel = fileName, hPkg = "", hVer = "";
                 try {
                     PackageManager pm = getPackageManager();
                     PackageInfo info = pm.getPackageArchiveInfo(tmp.getAbsolutePath(),
@@ -793,12 +934,16 @@ public class MainActivity extends Activity {
                         CharSequence label = pm.getApplicationLabel(info.applicationInfo);
                         int perms = info.requestedPermissions == null
                                 ? 0 : info.requestedPermissions.length;
+                        hLabel = String.valueOf(label);
+                        hPkg = info.packageName;
+                        hVer = info.versionName == null ? "" : info.versionName;
                         infoText = "📱 " + label + "\n" + info.packageName
                                 + "\nversion " + info.versionName
                                 + " • permission " + perms + " ခု";
                     }
                 } catch (Exception ignored) {}
                 final String appInfo = infoText;
+                final String fhLabel = hLabel, fhPkg = hPkg, fhVer = hVer;
                 runOnUiThread(() -> apkStatus.setText("ခွဲဖတ်နေတယ်… " + fileName));
                 ApkAnalyzer.Result result = new ApkAnalyzer().analyze(tmp,
                         msg -> runOnUiThread(() -> apkStatus.setText(msg)));
@@ -812,6 +957,7 @@ public class MainActivity extends Activity {
                             + "\nစာသား " + result.stringsScanned + " ခု စစ်ပြီးပြီ");
                     apkFilter.setVisibility(View.VISIBLE);
                     renderApkResults();
+                    if (saveHistory) saveHistoryEntry(fhLabel, fhPkg, fhVer, result);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> apkStatus.setText(
@@ -920,5 +1066,392 @@ public class MainActivity extends Activity {
             more.setPadding(dp(2), dp(8), dp(2), dp(8));
             apkResults.addView(more);
         }
+    }
+
+    // ================= Settings =================
+
+    private ScrollView buildSettingsScreen() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(18), dp(16), dp(24));
+        TextView title = new TextView(this);
+        title.setText("⚙️ Settings");
+        title.setTextColor(TXT);
+        title.setTextSize(20);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(title);
+        TextView sub = new TextView(this);
+        sub.setText("လိုအပ်သလို ပြောင်းလို့ရတယ် — အလိုအလျောက် သိမ်းပေးမယ်");
+        sub.setTextColor(MUTED);
+        sub.setTextSize(12.5f);
+        sub.setPadding(0, dp(4), 0, dp(16));
+        col.addView(sub);
+
+        col.addView(settingSwitch("Desktop user agent",
+                "Website တွေကို computer ပုံစံနဲ့ ဖွင့်မယ်", desktopUa, on -> {
+                    desktopUa = on;
+                    prefs.edit().putBoolean("desktopUa", on).apply();
+                    web.getSettings().setUserAgentString(on ? DESKTOP_UA : null);
+                    web.reload();
+                }));
+        col.addView(settingSwitch("API ပဲ အရင်ပြမယ်",
+                "Network မှာ API request တွေပဲ အရင် ပြမယ်", apiOnly, on -> {
+                    prefs.edit().putBoolean("apiOnlyDefault", on).apply();
+                    setFilter(on);
+                }));
+        col.addView(settingSwitch("History သိမ်းမယ်",
+                "APK ခွဲခြမ်းထားတာတွေကို History မှာ သိမ်းမယ်", saveHistory, on -> {
+                    saveHistory = on;
+                    prefs.edit().putBoolean("saveHistory", on).apply();
+                }));
+
+        // Response preview length
+        LinearLayout lenCard = settingCard();
+        TextView lenTitle = settingTitle("Response preview အရှည်");
+        lenCard.addView(lenTitle);
+        TextView lenSub = settingSub("Response ကို ဘယ်နှလုံး ပြမလဲ");
+        lenCard.addView(lenSub);
+        LinearLayout lenRow = new LinearLayout(this);
+        lenRow.setOrientation(LinearLayout.HORIZONTAL);
+        lenRow.setPadding(0, dp(10), 0, 0);
+        int[] lens = {500, 2000, 5000};
+        Button[] lenBtns = new Button[lens.length];
+        for (int i = 0; i < lens.length; i++) {
+            final int len = lens[i];
+            Button b = chip(String.valueOf(len), previewLen == len);
+            lenBtns[i] = b;
+            b.setOnClickListener(v -> {
+                previewLen = len;
+                prefs.edit().putInt("previewLen", len).apply();
+                for (int j = 0; j < lens.length; j++)
+                    styleChip(lenBtns[j], lens[j] == len);
+                inject();
+            });
+            lenRow.addView(b);
+        }
+        lenCard.addView(lenRow);
+        col.addView(lenCard);
+
+        Button clearHistory = new Button(this);
+        clearHistory.setText("🗑️ History အကုန်ဖျက်မယ်");
+        clearHistory.setTextColor(RED_TXT);
+        clearHistory.setTextSize(14);
+        clearHistory.setAllCaps(false);
+        clearHistory.setBackground(rounded(CARD, BORDER, 14));
+        clearHistory.setPadding(dp(16), dp(13), dp(16), dp(13));
+        LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chLp.setMargins(0, dp(14), 0, 0);
+        clearHistory.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("History ဖျက်မလား?")
+                .setMessage("ခွဲခြမ်းထားတဲ့ မှတ်တမ်းအကုန် ပျက်သွားမယ်။")
+                .setPositiveButton("ဖျက်မယ်", (d, w) -> {
+                    historyFile().delete();
+                    Toast.makeText(this, "History ဖျက်ပြီးပြီ ✅", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("မဖျက်ဘူး", null)
+                .show());
+        col.addView(clearHistory, chLp);
+
+        LinearLayout about = settingCard();
+        TextView aboutTitle = settingTitle("API Browser v1.3.0");
+        about.addView(aboutTitle);
+        TextView aboutSub = settingSub("Developed by Hein Min Khant");
+        about.addView(aboutSub);
+        Button repo = new Button(this);
+        repo.setText("🐙 GitHub repo ဖွင့်မယ်");
+        repo.setTextColor(GREEN_TXT);
+        repo.setTextSize(13.5f);
+        repo.setAllCaps(false);
+        repo.setBackgroundColor(Color.TRANSPARENT);
+        repo.setPadding(0, dp(8), 0, 0);
+        repo.setGravity(Gravity.START);
+        repo.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://github.com/khantme8-ops/api-browser")));
+            } catch (Exception e) {
+                Toast.makeText(this, "Browser မတွေ့ဘူး", Toast.LENGTH_SHORT).show();
+            }
+        });
+        about.addView(repo);
+        col.addView(about);
+        scroll.addView(col);
+        return scroll;
+    }
+
+    private LinearLayout settingCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(CARD, BORDER, 18));
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(12));
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private TextView settingTitle(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(TXT);
+        t.setTextSize(14.5f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private TextView settingSub(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(MUTED);
+        t.setTextSize(12);
+        t.setPadding(0, dp(3), 0, 0);
+        return t;
+    }
+
+    private interface SwitchAction { void run(boolean on); }
+
+    private View settingSwitch(String title, String sub, boolean initial, SwitchAction action) {
+        LinearLayout card = settingCard();
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.addView(settingTitle(title));
+        texts.addView(settingSub(sub));
+        card.addView(texts, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Switch sw = new Switch(this);
+        sw.setChecked(initial);
+        sw.setThumbTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{GREEN_TXT, MUTED}));
+        sw.setTrackTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{GREEN, BORDER}));
+        sw.setOnCheckedChangeListener((v, on) -> action.run(on));
+        card.addView(sw);
+        return card;
+    }
+
+    // ================= History =================
+
+    private File historyFile() {
+        return new File(getFilesDir(), "apk-history.json");
+    }
+
+    private JSONArray loadHistory() {
+        try {
+            File f = historyFile();
+            if (!f.exists()) return new JSONArray();
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(f), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+            return new JSONArray(sb.toString());
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private void writeHistory(JSONArray arr) {
+        try (FileOutputStream out = new FileOutputStream(historyFile())) {
+            out.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {}
+    }
+
+    private void saveHistoryEntry(String label, String pkg, String ver,
+                                  ApkAnalyzer.Result result) {
+        new Thread(() -> {
+            try {
+                JSONObject entry = new JSONObject();
+                entry.put("label", label);
+                entry.put("pkg", pkg);
+                entry.put("ver", ver);
+                entry.put("time", System.currentTimeMillis());
+                JSONArray eps = new JSONArray();
+                for (String ep : result.endpoints) {
+                    JSONObject o = new JSONObject();
+                    o.put("url", ep);
+                    o.put("label", purposeLabel("API", ep, ""));
+                    String src = result.sourceOf.get(ep);
+                    o.put("src", src == null ? "" : src);
+                    o.put("recovered", result.recovered.contains(ep));
+                    eps.put(o);
+                }
+                entry.put("endpoints", eps);
+                JSONArray old = loadHistory();
+                JSONArray arr = new JSONArray();
+                arr.put(entry);
+                for (int i = 0; i < old.length() && arr.length() < 50; i++)
+                    arr.put(old.get(i));
+                writeHistory(arr);
+            } catch (Exception ignored) {}
+        }).start();
+    }
+
+    private ScrollView buildHistoryScreen() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(18), dp(16), dp(24));
+        TextView title = new TextView(this);
+        title.setText("🕘 History");
+        title.setTextColor(TXT);
+        title.setTextSize(20);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(title);
+        TextView sub = new TextView(this);
+        sub.setText("APK ခွဲခြမ်းထားတဲ့ မှတ်တမ်းတွေ");
+        sub.setTextColor(MUTED);
+        sub.setTextSize(12.5f);
+        sub.setPadding(0, dp(4), 0, dp(16));
+        col.addView(sub);
+        historyList = new LinearLayout(this);
+        historyList.setOrientation(LinearLayout.VERTICAL);
+        col.addView(historyList);
+        scroll.addView(col);
+        return scroll;
+    }
+
+    private void renderHistory() {
+        if (historyList == null) return;
+        historyList.removeAllViews();
+        JSONArray arr = loadHistory();
+        if (arr.length() == 0) {
+            TextView empty = new TextView(this);
+            empty.setText("မှတ်တမ်း မရှိသေးဘူး 📭\nAPK tab မှာ APK တစ်ခု ခွဲခြမ်းကြည့်လိုက် — ဒီမှာ သိမ်းပေးထားမယ်");
+            empty.setTextColor(MUTED);
+            empty.setTextSize(13.5f);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(16), dp(40), dp(16), dp(40));
+            empty.setBackground(rounded(CARD, BORDER, 18));
+            historyList.addView(empty);
+            return;
+        }
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
+        for (int i = 0; i < arr.length(); i++) {
+            final int index = i;
+            JSONObject e = arr.optJSONObject(i);
+            if (e == null) continue;
+            LinearLayout card = settingCard();
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            TextView name = settingTitle("📱 " + e.optString("label", "APK"));
+            texts.addView(name);
+            int count = e.optJSONArray("endpoints") == null
+                    ? 0 : e.optJSONArray("endpoints").length();
+            TextView meta = settingSub(e.optString("pkg", "")
+                    + (e.optString("ver", "").isEmpty() ? "" : " • v" + e.optString("ver", ""))
+                    + "\n" + fmt.format(new Date(e.optLong("time", 0)))
+                    + " • API " + count + " ခု");
+            texts.addView(meta);
+            card.addView(texts, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            Button trash = new Button(this);
+            trash.setText("🗑️");
+            trash.setTextSize(16);
+            trash.setAllCaps(false);
+            trash.setBackgroundColor(Color.TRANSPARENT);
+            trash.setMinWidth(0);
+            trash.setMinimumWidth(0);
+            trash.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("ဒီမှတ်တမ်း ဖျက်မလား?")
+                    .setPositiveButton("ဖျက်မယ်", (d, w) -> {
+                        JSONArray cur = loadHistory();
+                        JSONArray next = new JSONArray();
+                        for (int j = 0; j < cur.length(); j++)
+                            if (j != index) next.put(cur.opt(j));
+                        writeHistory(next);
+                        renderHistory();
+                    })
+                    .setNegativeButton("မဖျက်ဘူး", null)
+                    .show());
+            card.addView(trash);
+            card.setOnClickListener(v -> showHistoryDetail(e));
+            historyList.addView(card);
+            fadeIn(card);
+        }
+    }
+
+    private void showHistoryDetail(JSONObject entry) {
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundColor(PANEL);
+        sheet.setPadding(dp(18), dp(14), dp(18), dp(18));
+        TextView title = new TextView(this);
+        title.setText("📱 " + entry.optString("label", "APK"));
+        title.setTextColor(TXT);
+        title.setTextSize(16);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        sheet.addView(title);
+        TextView meta = settingSub(entry.optString("pkg", "")
+                + (entry.optString("ver", "").isEmpty() ? "" : " • v" + entry.optString("ver", "")));
+        sheet.addView(meta);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        JSONArray eps = entry.optJSONArray("endpoints");
+        if (eps == null || eps.length() == 0) {
+            TextView none = settingSub("API လိပ်စာ မတွေ့ခဲ့ဘူး");
+            content.addView(none);
+        } else {
+            for (int i = 0; i < eps.length(); i++) {
+                JSONObject o = eps.optJSONObject(i);
+                if (o == null) continue;
+                final String url = o.optString("url", "");
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.VERTICAL);
+                row.setPadding(0, dp(9), 0, dp(9));
+                TextView urlTv = new TextView(this);
+                urlTv.setText(url.startsWith("http") ? displayUrl(url) : url);
+                urlTv.setTextColor(TXT);
+                urlTv.setTextSize(12);
+                urlTv.setTypeface(Typeface.MONOSPACE);
+                row.addView(urlTv);
+                TextView label = new TextView(this);
+                String lt = o.optString("label", "")
+                        + (o.optBoolean("recovered", false) ? " • ဝှက်ထားတာကို ဖော်တွေ့တာ" : "")
+                        + (o.optString("src", "").isEmpty() ? "" : "\n📁 " + o.optString("src", ""));
+                label.setText(lt);
+                label.setTextColor(GREEN_TXT);
+                label.setTextSize(11.5f);
+                row.addView(label);
+                final String src = o.optString("src", "");
+                final boolean rec = o.optBoolean("recovered", false);
+                row.setOnClickListener(v -> {
+                    Req r = new Req();
+                    r.method = "API";
+                    r.url = url;
+                    r.type = "api";
+                    if (!src.isEmpty())
+                        r.payload = "တွေ့တဲ့နေရာ: " + src
+                                + (rec ? "\nဝှက်ထားတာကို ဖော်တွေ့တာ" : "");
+                    showDetail(r);
+                });
+                content.addView(row);
+            }
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.55));
+        sLp.setMargins(0, dp(10), 0, 0);
+        sheet.addView(scroll, sLp);
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(sheet).create();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(rounded(PANEL, BORDER, 16));
+            w.setGravity(Gravity.BOTTOM);
+        }
+        dialog.show();
     }
 }
