@@ -1,0 +1,65 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Decrypt signing keystore (same signer for every release)
+        env:
+          ENCRYPTION_PASSWORD: ${{ secrets.APIBROWSER_ENCRYPTION_PASSWORD }}
+        run: |
+          base64 -d ci/apibrowser-keystore.enc.b64 > /tmp/keystore.enc
+          openssl enc -d -aes-256-cbc -pbkdf2 -in /tmp/keystore.enc \
+            -out "$RUNNER_TEMP/apibrowser.keystore" -pass "pass:$ENCRYPTION_PASSWORD"
+
+      - name: Build and sign APK
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/apibrowser.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.APIBROWSER_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.APIBROWSER_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.APIBROWSER_KEY_ALIAS }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            export VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: API-Browser-APK
+          path: API-Browser-*.apk
+
+      - name: Publish release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" API-Browser-*.apk \
+            --title "API Browser $GITHUB_REF_NAME" \
+            --notes "API Browser $GITHUB_REF_NAME — browser with a built-in Network tab showing the API requests a website makes." \
+            || gh release upload "$GITHUB_REF_NAME" API-Browser-*.apk --clobber
