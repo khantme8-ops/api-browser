@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 : "${KEYSTORE_PASSWORD:?KEYSTORE_PASSWORD is not set}"
 : "${KEY_PASSWORD:?KEY_PASSWORD is not set}"
 KEY_ALIAS="${KEY_ALIAS:-apibrowser}"
-VERSION="${VERSION:-1.1.0}"
+VERSION="${VERSION:-1.2.0}"
 OUT="API-Browser-v${VERSION}.apk"
 
 BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
@@ -22,7 +22,7 @@ rm -rf build && mkdir -p build/classes build/dex
 
 echo "== compile java =="
 javac -source 17 -target 17 -cp "$JAR" -d build/classes \
-  src/com/khantme8ops/apibrowser/MainActivity.java
+  src/com/khantme8ops/apibrowser/MainActivity.java src/com/khantme8ops/apibrowser/ApkAnalyzer.java
 
 echo "== dex =="
 "$BT/d8" --min-api 24 --lib "$JAR" --output build/dex \

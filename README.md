@@ -16,6 +16,15 @@ website talks to its server: which endpoint it calls, what it sends
 - Tap any request to see the full URL, method, status, payload, and a
   response preview — with a one-tap **Copy URL** button
 - Filter: API calls only / everything, clear list, collapsible panel
+- **APK tab**: pick any APK file and the app extracts the API endpoints
+  hidden in its code — proper DEX string-table parsing, resources/assets/
+  native-library string scans, host + path fragments for split endpoints,
+  reconstructed host+path pairs, and base64 / URL-encoded decoding — each
+  labeled in Burmese with what the API is for. Every zip entry is scanned
+  regardless of name/extension (decoy images, native .so libraries), nested
+  archives are opened recursively, XOR/reversed/separator-obfuscated URLs
+  are recovered, and each endpoint shows which file inside the APK it was
+  found in
 - Back button navigates WebView history first
 - ~17 KB APK, zero dependencies, plain Java
 
@@ -43,7 +52,7 @@ export KEY_PASSWORD=...
 ./build.sh
 ```
 
-This produces `API-Browser-v1.0.0.apk`.
+This produces `API-Browser-v1.2.0.apk`.
 
 ## Signing
 

@@ -5,6 +5,14 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.widget.FrameLayout;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -33,6 +41,9 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -69,6 +80,15 @@ public class MainActivity extends Activity {
     private final List<Req> shown = new ArrayList<>();
     private ArrayAdapter<Req> adapter;
     private boolean apiOnly = true;
+    private LinearLayout websiteScreen;
+    private ScrollView apkScreen;
+    private Button navWeb;
+    private Button navApk;
+    private TextView apkStatus;
+    private LinearLayout apkResults;
+    private EditText apkFilter;
+    private ApkAnalyzer.Result apkResult;
+    private static final int PICK_APK = 42;
 
     private static final String HOOK_JS =
         "(function(){if(window.__apiHooked)return;window.__apiHooked=true;" +
@@ -170,6 +190,7 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
+        websiteScreen = root;
 
         // ---- Address bar ----
         LinearLayout top = new LinearLayout(this);
@@ -327,7 +348,21 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, h));
         root.addView(panel);
 
-        setContentView(root);
+        // ---- Outer layout: screens + bottom navigation ----
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackgroundColor(BG);
+        FrameLayout container = new FrameLayout(this);
+        container.addView(websiteScreen, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        apkScreen = buildApkScreen();
+        apkScreen.setVisibility(View.GONE);
+        container.addView(apkScreen, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        outer.addView(container, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        outer.addView(buildBottomNav());
+        setContentView(outer);
         loadAddress();
     }
 
@@ -593,7 +628,307 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web.canGoBack()) web.goBack();
+        if (apkScreen.getVisibility() == View.VISIBLE) showTab(true);
+        else if (web.canGoBack()) web.goBack();
         else super.onBackPressed();
+    }
+
+    // ================= APK tab =================
+
+    private LinearLayout buildBottomNav() {
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setBackgroundColor(PANEL);
+        nav.setPadding(0, dp(4), 0, dp(8));
+        navWeb = navTab("🌐\nWebsite", true);
+        navWeb.setOnClickListener(v -> showTab(true));
+        nav.addView(navWeb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        navApk = navTab("📦\nAPK", false);
+        navApk.setOnClickListener(v -> showTab(false));
+        nav.addView(navApk, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return nav;
+    }
+
+    private Button navTab(String text, boolean on) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(12);
+        b.setAllCaps(false);
+        b.setBackgroundColor(Color.TRANSPARENT);
+        b.setTextColor(on ? GREEN_TXT : MUTED);
+        if (on) b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setPadding(0, dp(6), 0, dp(6));
+        return b;
+    }
+
+    private void showTab(boolean website) {
+        websiteScreen.setVisibility(website ? View.VISIBLE : View.GONE);
+        apkScreen.setVisibility(website ? View.GONE : View.VISIBLE);
+        navWeb.setTextColor(website ? GREEN_TXT : MUTED);
+        navWeb.setTypeface(website ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        navApk.setTextColor(website ? MUTED : GREEN_TXT);
+        navApk.setTypeface(website ? Typeface.DEFAULT : Typeface.DEFAULT_BOLD);
+    }
+
+    private ScrollView buildApkScreen() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(16), dp(16), dp(24));
+
+        // Dashed pick card
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        GradientDrawable dashed = new GradientDrawable();
+        dashed.setColor(BG);
+        dashed.setCornerRadius(dp(18));
+        dashed.setStroke(Math.max(1, dp(2)), BORDER, dp(8), dp(6));
+        card.setBackground(dashed);
+        card.setPadding(dp(16), dp(26), dp(16), dp(26));
+        TextView big = new TextView(this);
+        big.setText("📦");
+        big.setTextSize(40);
+        big.setGravity(Gravity.CENTER);
+        card.addView(big);
+        TextView cardTitle = new TextView(this);
+        cardTitle.setText("APK ဖိုင် ရွေးပါ");
+        cardTitle.setTextColor(TXT);
+        cardTitle.setTextSize(16);
+        cardTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        cardTitle.setGravity(Gravity.CENTER);
+        cardTitle.setPadding(0, dp(8), 0, dp(4));
+        card.addView(cardTitle);
+        TextView cardSub = new TextView(this);
+        cardSub.setText("APK ကို ခွဲဖတ်ပြီး code ထဲက\nAPI လိပ်စာတွေ ထုတ်ပြပေးမယ်");
+        cardSub.setTextColor(MUTED);
+        cardSub.setTextSize(12.5f);
+        cardSub.setGravity(Gravity.CENTER);
+        card.addView(cardSub);
+        Button pick = new Button(this);
+        pick.setText("APK ရွေးမယ်");
+        pick.setTextColor(Color.WHITE);
+        pick.setTextSize(14);
+        pick.setTypeface(Typeface.DEFAULT_BOLD);
+        pick.setAllCaps(false);
+        pick.setBackground(rounded(GREEN, 0, 999));
+        pick.setPadding(dp(24), dp(11), dp(24), dp(11));
+        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pickLp.setMargins(0, dp(14), 0, 0);
+        pick.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            try { startActivityForResult(intent, PICK_APK); }
+            catch (Exception e) {
+                Toast.makeText(this, "ဖိုင်ရွေးတဲ့ app မတွေ့ဘူး", Toast.LENGTH_SHORT).show();
+            }
+        });
+        card.addView(pick, pickLp);
+        col.addView(card);
+
+        apkStatus = new TextView(this);
+        apkStatus.setTextColor(MUTED);
+        apkStatus.setTextSize(12.5f);
+        apkStatus.setPadding(dp(2), dp(14), dp(2), dp(6));
+        col.addView(apkStatus);
+
+        apkFilter = new EditText(this);
+        apkFilter.setHint("API လိပ်စာ ရှာရန်…");
+        apkFilter.setHintTextColor(MUTED);
+        apkFilter.setTextColor(TXT);
+        apkFilter.setTextSize(13);
+        apkFilter.setSingleLine(true);
+        apkFilter.setBackground(rounded(PANEL, BORDER, 999));
+        apkFilter.setPadding(dp(16), dp(10), dp(16), dp(10));
+        apkFilter.setVisibility(View.GONE);
+        apkFilter.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) { renderApkResults(); }
+        });
+        col.addView(apkFilter);
+
+        apkResults = new LinearLayout(this);
+        apkResults.setOrientation(LinearLayout.VERTICAL);
+        col.addView(apkResults);
+
+        scroll.addView(col);
+        return scroll;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_APK || resultCode != RESULT_OK || data == null) return;
+        Uri uri = data.getData();
+        if (uri == null) return;
+        String name = "app.apk";
+        try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0 && c.getString(idx) != null) name = c.getString(idx);
+            }
+        } catch (Exception ignored) {}
+        final String fileName = name;
+        apkStatus.setText("ဖိုင်ကူးနေတယ်… " + fileName);
+        apkResults.removeAllViews();
+        apkFilter.setVisibility(View.GONE);
+        new Thread(() -> {
+            try {
+                File tmp = new File(getCacheDir(), "picked.apk");
+                long total = 0;
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     FileOutputStream out = new FileOutputStream(tmp)) {
+                    if (in == null) throw new Exception("no stream");
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        total += n;
+                        if (total > 600L * 1024 * 1024) throw new Exception("too big");
+                    }
+                }
+                // App info
+                String infoText = null;
+                try {
+                    PackageManager pm = getPackageManager();
+                    PackageInfo info = pm.getPackageArchiveInfo(tmp.getAbsolutePath(),
+                            PackageManager.GET_PERMISSIONS);
+                    if (info != null) {
+                        info.applicationInfo.sourceDir = tmp.getAbsolutePath();
+                        info.applicationInfo.publicSourceDir = tmp.getAbsolutePath();
+                        CharSequence label = pm.getApplicationLabel(info.applicationInfo);
+                        int perms = info.requestedPermissions == null
+                                ? 0 : info.requestedPermissions.length;
+                        infoText = "📱 " + label + "\n" + info.packageName
+                                + "\nversion " + info.versionName
+                                + " • permission " + perms + " ခု";
+                    }
+                } catch (Exception ignored) {}
+                final String appInfo = infoText;
+                runOnUiThread(() -> apkStatus.setText("ခွဲဖတ်နေတယ်… " + fileName));
+                ApkAnalyzer.Result result = new ApkAnalyzer().analyze(tmp,
+                        msg -> runOnUiThread(() -> apkStatus.setText(msg)));
+                runOnUiThread(() -> {
+                    if (result.error != null) {
+                        apkStatus.setText("⚠️ " + result.error);
+                        return;
+                    }
+                    apkResult = result;
+                    apkStatus.setText((appInfo == null ? "📱 " + fileName : appInfo)
+                            + "\nစာသား " + result.stringsScanned + " ခု စစ်ပြီးပြီ");
+                    apkFilter.setVisibility(View.VISIBLE);
+                    renderApkResults();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> apkStatus.setText(
+                        "⚠️ ဖိုင်ဖတ်လို့ မရဘူး — APK ဖိုင် မှန်ရဲ့လား စစ်ကြည့်ပါ"));
+            }
+        }).start();
+    }
+
+    private void renderApkResults() {
+        if (apkResult == null) return;
+        apkResults.removeAllViews();
+        String q = apkFilter.getText().toString().trim().toLowerCase(Locale.US);
+        addSection("တွေ့တဲ့ API လိပ်စာများ (" + apkResult.endpoints.size() + " ခု)",
+                apkResult.endpoints, q, true);
+        if (!apkResult.reconstructed.isEmpty())
+            addSection("ဆက်စပ်တွေ့တာ — host + path ဆက်ထားတာ ("
+                    + apkResult.reconstructed.size() + " ခု)",
+                    apkResult.reconstructed, q, true);
+        if (!apkResult.hosts.isEmpty())
+            addSection("Host များ (" + apkResult.hosts.size() + " ခု)",
+                    apkResult.hosts, q, false);
+        if (!apkResult.paths.isEmpty())
+            addSection("Path အပိုင်းများ (" + apkResult.paths.size() + " ခု)",
+                    apkResult.paths, q, false);
+        if (apkResult.endpoints.isEmpty() && apkResult.hosts.isEmpty()) {
+            TextView none = new TextView(this);
+            none.setText("API လိပ်စာ မတွေ့ဘူး — ဒီ app က လိပ်စာတွေကို ဝှက်ထားနိုင်တယ်");
+            none.setTextColor(MUTED);
+            none.setTextSize(13);
+            none.setPadding(dp(2), dp(12), dp(2), dp(12));
+            apkResults.addView(none);
+        }
+    }
+
+    private void addSection(String title, List<String> items, String q, boolean labelIt) {
+        List<String> filtered = new ArrayList<>();
+        for (String item : items) {
+            if (q.isEmpty() || item.toLowerCase(Locale.US).contains(q)) filtered.add(item);
+        }
+        if (filtered.isEmpty()) return;
+        TextView head = new TextView(this);
+        head.setText(title);
+        head.setTextColor(MUTED);
+        head.setTextSize(12.5f);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        head.setPadding(dp(2), dp(16), dp(2), dp(4));
+        apkResults.addView(head);
+        int cap = Math.min(filtered.size(), 300);
+        for (int i = 0; i < cap; i++) {
+            final String item = filtered.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(4), dp(9), dp(4), dp(9));
+            TextView pill = new TextView(this);
+            pill.setText("API");
+            pill.setTextSize(10.5f);
+            pill.setTypeface(Typeface.DEFAULT_BOLD);
+            pill.setTextColor(BLUE_TXT);
+            pill.setBackground(rounded(Color.parseColor("#12283f"), 0, 6));
+            pill.setPadding(dp(7), dp(3), dp(7), dp(3));
+            row.addView(pill);
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            tLp.setMargins(dp(10), 0, 0, 0);
+            TextView urlTv = new TextView(this);
+            urlTv.setText(item.startsWith("http") ? displayUrl(item) : item);
+            urlTv.setTextColor(TXT);
+            urlTv.setTextSize(12);
+            urlTv.setTypeface(Typeface.MONOSPACE);
+            texts.addView(urlTv);
+            if (labelIt) {
+                TextView label = new TextView(this);
+                StringBuilder lt = new StringBuilder(purposeLabel(item));
+                if (apkResult.recovered.contains(item))
+                    lt.append(" • ဝှက်ထားတာကို ဖော်တွေ့တာ");
+                String src = apkResult.sourceOf.get(item);
+                if (src != null && !src.isEmpty()) lt.append("\n📁 ").append(src);
+                label.setText(lt.toString());
+                label.setTextColor(GREEN_TXT);
+                label.setTextSize(11.5f);
+                texts.addView(label);
+            }
+            row.addView(texts, tLp);
+            row.setOnClickListener(v -> {
+                Req r = new Req();
+                r.method = "API";
+                r.url = item;
+                r.type = "api";
+                String src = apkResult.sourceOf.get(item);
+                if (src != null && !src.isEmpty())
+                    r.payload = "တွေ့တဲ့နေရာ: " + src
+                            + (apkResult.recovered.contains(item)
+                               ? "\nဝှက်ထားတာကို ဖော်တွေ့တာ" : "");
+                showDetail(r);
+            });
+            apkResults.addView(row);
+        }
+        if (filtered.size() > cap) {
+            TextView more = new TextView(this);
+            more.setText("… နောက်ထပ် " + (filtered.size() - cap) + " ခု ရှိသေးတယ် — အပေါ်က ရှာတဲ့နေရာမှာ ရှာကြည့်");
+            more.setTextColor(MUTED);
+            more.setTextSize(12);
+            more.setPadding(dp(2), dp(8), dp(2), dp(8));
+            apkResults.addView(more);
+        }
     }
 }
