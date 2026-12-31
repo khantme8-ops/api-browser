@@ -51,6 +51,12 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.Proxy;
+import java.net.InetSocketAddress;
+import java.net.Authenticator;
+import java.net.PasswordAuthentication;
+import android.text.InputType;
+import android.util.Base64;
 import java.io.ByteArrayOutputStream;
 import org.json.JSONArray;
 
@@ -109,6 +115,13 @@ public class MainActivity extends Activity {
     private boolean desktopUa = true;
     private boolean saveHistory = true;
     private int previewLen = 2000;
+    private boolean proxyEnabled = false;
+    private String proxyType = "HTTP";
+    private String proxyHost = "";
+    private int proxyPort = 0;
+    private String proxyUser = "";
+    private String proxyPass = "";
+    private TextView proxyChip;
     private static final String DESKTOP_UA =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
     private TextView apkStatus;
@@ -182,6 +195,12 @@ public class MainActivity extends Activity {
         apiOnly = prefs.getBoolean("apiOnlyDefault", true);
         saveHistory = prefs.getBoolean("saveHistory", true);
         previewLen = prefs.getInt("previewLen", 2000);
+        proxyEnabled = prefs.getBoolean("proxyEnabled", false);
+        proxyType = prefs.getString("proxyType", "HTTP");
+        proxyHost = prefs.getString("proxyHost", "");
+        proxyPort = prefs.getInt("proxyPort", 0);
+        proxyUser = prefs.getString("proxyUser", "");
+        proxyPass = prefs.getString("proxyPass", "");
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -220,6 +239,16 @@ public class MainActivity extends Activity {
         sub.setTextSize(11);
         titles.addView(sub);
         header.addView(titles, tiLp);
+        proxyChip = new TextView(this);
+        proxyChip.setText("🛡️ Proxy");
+        proxyChip.setTextColor(GREEN_TXT);
+        proxyChip.setTextSize(11);
+        proxyChip.setTypeface(Typeface.DEFAULT_BOLD);
+        proxyChip.setBackground(rounded(Color.parseColor("#12261a"), GREEN, 999));
+        proxyChip.setPadding(dp(10), dp(5), dp(10), dp(5));
+        proxyChip.setVisibility(proxyEnabled && !proxyHost.isEmpty() && proxyPort > 0
+                ? View.VISIBLE : View.GONE);
+        header.addView(proxyChip);
         Button gear = new Button(this);
         gear.setText("⚙️");
         gear.setTextSize(19);
@@ -1151,6 +1180,195 @@ public class MainActivity extends Activity {
         lenCard.addView(lenRow);
         col.addView(lenCard);
 
+
+        // ---- Proxy ----
+        LinearLayout proxyCard = settingCard();
+        proxyCard.addView(settingTitle("🛡️ Proxy — လိပ်စာ (IP) ဝှက်မယ်"));
+        proxyCard.addView(settingSub(
+                "Proxy ဖြတ်သွားရင် server တွေ မြင်ရမှာက proxy ရဲ့ လိပ်စာပဲ၊ "
+                + "မင်းရဲ့ လိပ်စာ အစစ် မဟုတ်ဘူး။ API tester နဲ့ စမ်းတဲ့ request တွေမှာ သက်ရောက်မယ်။"));
+        // toggle row
+        LinearLayout proxyToggleRow = new LinearLayout(this);
+        proxyToggleRow.setOrientation(LinearLayout.HORIZONTAL);
+        proxyToggleRow.setGravity(Gravity.CENTER_VERTICAL);
+        proxyToggleRow.setPadding(0, dp(10), 0, 0);
+        TextView proxyToggleLabel = settingTitle("Proxy သုံးမယ်");
+        proxyToggleRow.addView(proxyToggleLabel, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Switch proxySwitch = new Switch(this);
+        proxySwitch.setChecked(proxyEnabled);
+        proxySwitch.setThumbTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{GREEN_TXT, MUTED}));
+        proxySwitch.setTrackTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {}},
+                new int[]{GREEN, BORDER}));
+        proxySwitch.setOnCheckedChangeListener((v, on) -> {
+            proxyEnabled = on;
+            prefs.edit().putBoolean("proxyEnabled", on).apply();
+            updateProxyChip();
+        });
+        proxyToggleRow.addView(proxySwitch);
+        proxyCard.addView(proxyToggleRow);
+        // type chips
+        LinearLayout typeRow = new LinearLayout(this);
+        typeRow.setOrientation(LinearLayout.HORIZONTAL);
+        typeRow.setPadding(0, dp(10), 0, 0);
+        Button chipHttp = chip("HTTP", "HTTP".equals(proxyType));
+        Button chipSocks = chip("SOCKS5", "SOCKS5".equals(proxyType));
+        chipHttp.setOnClickListener(v -> {
+            proxyType = "HTTP";
+            prefs.edit().putString("proxyType", proxyType).apply();
+            styleChip(chipHttp, true); styleChip(chipSocks, false);
+        });
+        chipSocks.setOnClickListener(v -> {
+            proxyType = "SOCKS5";
+            prefs.edit().putString("proxyType", proxyType).apply();
+            styleChip(chipHttp, false); styleChip(chipSocks, true);
+        });
+        typeRow.addView(chipHttp);
+        typeRow.addView(chipSocks);
+        proxyCard.addView(typeRow);
+        // host + port
+        LinearLayout hostRow = new LinearLayout(this);
+        hostRow.setOrientation(LinearLayout.HORIZONTAL);
+        hostRow.setPadding(0, dp(10), 0, 0);
+        EditText hostField = testerField(proxyHost, "Proxy host (ဥပမာ 1.2.3.4)", true);
+        hostField.setSingleLine(true);
+        LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        hostLp.setMargins(0, 0, dp(8), 0);
+        hostRow.addView(hostField, hostLp);
+        EditText portField = testerField(proxyPort > 0 ? String.valueOf(proxyPort) : "",
+                "Port", true);
+        portField.setSingleLine(true);
+        portField.setInputType(InputType.TYPE_CLASS_NUMBER);
+        hostRow.addView(portField, new LinearLayout.LayoutParams(
+                dp(96), ViewGroup.LayoutParams.WRAP_CONTENT));
+        proxyCard.addView(hostRow);
+        // username + password with eye
+        EditText userField = testerField(proxyUser, "Username (မလိုရင် အလွတ်ထား)", true);
+        userField.setSingleLine(true);
+        LinearLayout.LayoutParams userLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        userLp.setMargins(0, dp(8), 0, 0);
+        proxyCard.addView(userField, userLp);
+        LinearLayout passRow = new LinearLayout(this);
+        passRow.setOrientation(LinearLayout.HORIZONTAL);
+        passRow.setGravity(Gravity.CENTER_VERTICAL);
+        passRow.setPadding(0, dp(8), 0, 0);
+        EditText passField = testerField(proxyPass, "Password (မလိုရင် အလွတ်ထား)", true);
+        passField.setSingleLine(true);
+        passField.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout.LayoutParams passLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        passLp.setMargins(0, 0, dp(8), 0);
+        passRow.addView(passField, passLp);
+        Button eye = new Button(this);
+        eye.setText("👁️");
+        eye.setTextSize(16);
+        eye.setAllCaps(false);
+        eye.setBackground(rounded(CARD, BORDER, 12));
+        eye.setPadding(dp(12), dp(8), dp(12), dp(8));
+        eye.setMinWidth(0);
+        eye.setMinimumWidth(0);
+        final boolean[] passShown = {false};
+        eye.setOnClickListener(v -> {
+            passShown[0] = !passShown[0];
+            passField.setInputType(InputType.TYPE_CLASS_TEXT | (passShown[0]
+                    ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+            eye.setText(passShown[0] ? "🙈" : "👁️");
+            passField.setSelection(passField.getText().length());
+        });
+        passRow.addView(eye);
+        proxyCard.addView(passRow);
+        // save on change
+        TextWatcher proxyWatcher = new TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            public void onTextChanged(CharSequence c, int a, int b, int d) {}
+            public void afterTextChanged(Editable e) {
+                proxyHost = hostField.getText().toString().trim();
+                try {
+                    proxyPort = Integer.parseInt(portField.getText().toString().trim());
+                } catch (Exception ex) { proxyPort = 0; }
+                proxyUser = userField.getText().toString().trim();
+                proxyPass = passField.getText().toString();
+                prefs.edit()
+                        .putString("proxyHost", proxyHost)
+                        .putInt("proxyPort", proxyPort)
+                        .putString("proxyUser", proxyUser)
+                        .putString("proxyPass", proxyPass)
+                        .apply();
+                updateProxyChip();
+            }
+        };
+        hostField.addTextChangedListener(proxyWatcher);
+        portField.addTextChangedListener(proxyWatcher);
+        userField.addTextChangedListener(proxyWatcher);
+        passField.addTextChangedListener(proxyWatcher);
+        // test button + result
+        Button proxyTest = new Button(this);
+        proxyTest.setText("🧪 Proxy စမ်းမယ်");
+        proxyTest.setTextColor(Color.WHITE);
+        proxyTest.setTextSize(14);
+        proxyTest.setTypeface(Typeface.DEFAULT_BOLD);
+        proxyTest.setAllCaps(false);
+        proxyTest.setBackground(gradient());
+        proxyTest.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout.LayoutParams ptLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ptLp.setMargins(0, dp(12), 0, 0);
+        proxyCard.addView(proxyTest, ptLp);
+        TextView proxyResult = settingSub("");
+        proxyResult.setPadding(0, dp(10), 0, 0);
+        proxyCard.addView(proxyResult);
+        proxyTest.setOnClickListener(v -> {
+            proxyTest.setEnabled(false);
+            proxyTest.setText("စမ်းနေတယ်… ⏳");
+            proxyResult.setText("");
+            new Thread(() -> {
+                String direct = fetchIp(null);
+                String via = null;
+                boolean wantProxy = proxyEnabled && !proxyHost.isEmpty() && proxyPort > 0;
+                if (wantProxy) via = fetchIp(currentProxy());
+                final String fDirect = direct;
+                final String fVia = via;
+                final boolean fWant = wantProxy;
+                runOnUiThread(() -> {
+                    proxyTest.setEnabled(true);
+                    proxyTest.setText("🧪 Proxy စမ်းမယ်");
+                    StringBuilder sb = new StringBuilder();
+                    sb.append("Proxy မပါဘဲ လိပ်စာ: ")
+                      .append(fDirect == null ? "မရဘူး ⚠️" : fDirect);
+                    if (fWant) {
+                        sb.append("\nProxy ဖြတ်ပြီး လိပ်စာ: ")
+                          .append(fVia == null
+                                  ? "မရဘူး ⚠️ — proxy host/port မှန်ရဲ့လား၊ proxy အလုပ်လုပ်ရဲ့လား စစ်ပါ"
+                                  : fVia);
+                        if (fVia != null && !fVia.equals(fDirect))
+                            sb.append("\n✅ လိပ်စာ ပြောင်းသွားပြီ — server တွေ မြင်ရမယ့် လိပ်စာက proxy ရဲ့ဟာပဲ");
+                        else if (fVia != null)
+                            sb.append("\n⚠️ လိပ်စာ မပြောင်းဘူး — proxy က တကယ် မဖြတ်ပေးတာ ဖြစ်နိုင်တယ်");
+                    } else {
+                        sb.append("\nProxy ဖွင့်ပြီး host/port ထည့်မှ နှိုင်းယှဉ်လို့ရမယ်");
+                    }
+                    proxyResult.setText(sb.toString());
+                });
+            }).start();
+        });
+        TextView proxyWarn = settingSub(
+                "⚠️ Free proxy တွေကို မယုံရဘူး — login data တွေ ဖြတ်သွားရင် "
+                + "ကြားကနေ ခိုးကြည့်ခံရနိုင်တယ်။ ကိုယ်ယုံတဲ့ proxy ပဲ သုံးပါ။\n"
+                + "မှတ်ချက်: Website tab (WebView) က Android ကန့်သတ်ချက်ကြောင့် "
+                + "proxy ဖြတ်တာ အာမ မခံနိုင်ဘူး — API tester နဲ့ စမ်းတဲ့ request တွေကတော့ "
+                + "proxy ဖြတ်ပြီး သွားတာ သေချာတယ်။");
+        proxyWarn.setTextColor(Color.parseColor("#d29922"));
+        proxyWarn.setPadding(0, dp(12), 0, 0);
+        proxyCard.addView(proxyWarn);
+        col.addView(proxyCard);
+
         Button clearHistory = new Button(this);
         clearHistory.setText("🗑️ History အကုန်ဖျက်မယ်");
         clearHistory.setTextColor(RED_TXT);
@@ -1173,7 +1391,7 @@ public class MainActivity extends Activity {
         col.addView(clearHistory, chLp);
 
         LinearLayout about = settingCard();
-        TextView aboutTitle = settingTitle("API Browser v1.3.0");
+        TextView aboutTitle = settingTitle("API Browser v1.3.1");
         about.addView(aboutTitle);
         TextView aboutSub = settingSub("Developed by Hein Min Khant");
         about.addView(aboutSub);
@@ -1701,7 +1919,7 @@ public class MainActivity extends Activity {
                 String respBody = "";
                 String respHeaders = "";
                 try {
-                    HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                    HttpURLConnection conn = openConn(url);
                     conn.setRequestMethod(method[0]);
                     conn.setConnectTimeout(15000);
                     conn.setReadTimeout(20000);
@@ -1784,6 +2002,94 @@ public class MainActivity extends Activity {
             }).start();
         });
         dialog.show();
+    }
+
+
+    // ================= Proxy =================
+
+    private void updateProxyChip() {
+        if (proxyChip != null)
+            proxyChip.setVisibility(proxyEnabled && !proxyHost.isEmpty() && proxyPort > 0
+                    ? View.VISIBLE : View.GONE);
+    }
+
+    private Proxy currentProxy() {
+        if (!proxyEnabled || proxyHost.isEmpty() || proxyPort <= 0) return null;
+        Proxy.Type type = "SOCKS5".equals(proxyType) ? Proxy.Type.SOCKS : Proxy.Type.HTTP;
+        return new Proxy(type, new InetSocketAddress(proxyHost, proxyPort));
+    }
+
+    // Open a connection through the configured proxy (tester + IP test).
+    private HttpURLConnection openConn(String url) throws Exception {
+        Proxy proxy = currentProxy();
+        HttpURLConnection conn;
+        if (proxy != null) {
+            if (!proxyUser.isEmpty()) {
+                final String u = proxyUser;
+                final String pw = proxyPass;
+                Authenticator.setDefault(new Authenticator() {
+                    @Override
+                    protected PasswordAuthentication getPasswordAuthentication() {
+                        return new PasswordAuthentication(u, pw.toCharArray());
+                    }
+                });
+            }
+            conn = (HttpURLConnection) new URL(url).openConnection(proxy);
+            if (proxy.type() == Proxy.Type.HTTP && !proxyUser.isEmpty()) {
+                String cred = Base64.encodeToString(
+                        (proxyUser + ":" + proxyPass).getBytes(StandardCharsets.UTF_8),
+                        Base64.NO_WRAP);
+                conn.setRequestProperty("Proxy-Authorization", "Basic " + cred);
+            }
+        } else {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+        }
+        return conn;
+    }
+
+    // Apparent IP via ipify; proxy == null means direct, Proxy.NO_PROXY forces direct.
+    private String fetchIp(Proxy proxy) {
+        try {
+            HttpURLConnection conn;
+            if (proxy == null) {
+                conn = (HttpURLConnection) new URL("https://api.ipify.org?format=json")
+                        .openConnection(Proxy.NO_PROXY);
+            } else {
+                if (!proxyUser.isEmpty()) {
+                    final String u = proxyUser;
+                    final String pw = proxyPass;
+                    Authenticator.setDefault(new Authenticator() {
+                        @Override
+                        protected PasswordAuthentication getPasswordAuthentication() {
+                            return new PasswordAuthentication(u, pw.toCharArray());
+                        }
+                    });
+                }
+                conn = (HttpURLConnection) new URL("https://api.ipify.org?format=json")
+                        .openConnection(proxy);
+                if (proxy.type() == Proxy.Type.HTTP && !proxyUser.isEmpty()) {
+                    String cred = Base64.encodeToString(
+                            (proxyUser + ":" + proxyPass).getBytes(StandardCharsets.UTF_8),
+                            Base64.NO_WRAP);
+                    conn.setRequestProperty("Proxy-Authorization", "Basic " + cred);
+                }
+            }
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(12000);
+            conn.setRequestProperty("User-Agent", DESKTOP_UA);
+            if (conn.getResponseCode() != 200) { conn.disconnect(); return null; }
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            try (InputStream in = conn.getInputStream()) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0 && bos.size() < 10000) bos.write(buf, 0, n);
+            }
+            conn.disconnect();
+            String ip = new JSONObject(bos.toString("UTF-8")).optString("ip", "");
+            return ip.isEmpty() ? null : ip;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private String prettyJson(String body) {
