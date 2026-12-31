@@ -114,59 +114,9 @@ public class MainActivity extends Activity {
         "return XS.apply(this,arguments);};" +
         "})();";
 
-    // Burmese purpose classifier — specific rules before generic ones.
-    static String purposeLabel(String rawUrl) {
-        String u = rawUrl == null ? "" : rawUrl.toLowerCase(Locale.US);
-        String path = u;
-        try {
-            Uri uri = Uri.parse(rawUrl);
-            String p = uri.getPath();
-            if (p != null) path = p.toLowerCase(Locale.US);
-        } catch (Exception ignored) {}
-        String host = "";
-        try {
-            String h = Uri.parse(rawUrl).getHost();
-            if (h != null) host = h.toLowerCase(Locale.US);
-        } catch (Exception ignored) {}
-
-        if (path.contains("/search") || path.contains("search"))
-            return "🔍 ရှာဖွေတဲ့ API";
-        if (path.contains("/login") || path.contains("/auth")
-                || path.contains("/oauth") || path.contains("/token")
-                || path.contains("/signin") || path.contains("/sign_in"))
-            return "🔐 အကောင့်ဝင်တဲ့ API";
-        if (path.contains("/player") || path.contains("/stream")
-                || path.endsWith(".m3u8") || path.endsWith(".mp4")
-                || path.endsWith(".mp3") || path.endsWith(".m4a")
-                || path.endsWith(".webm") || path.contains("videoplayback"))
-            return "▶️ ဖွင့်ဖို့ stream ယူတဲ့ API";
-        if (path.contains("/next") || path.contains("/playlist")
-                || path.contains("/queue"))
-            return "⏭️ နောက်တစ်ခု/playlist ယူတဲ့ API";
-        if (path.contains("/comment"))
-            return "💬 မှတ်ချက်တွေ ယူတဲ့ API";
-        if (path.contains("/like") || path.contains("/favorite")
-                || path.contains("/favourite"))
-            return "❤️ Like/favorite API";
-        if (path.contains("/browse") || path.contains("/home")
-                || path.contains("/feed"))
-            return "🏠 Home data ယူတဲ့ API";
-        if (host.contains("ytimg") || host.contains("ggpht")
-                || path.contains("thumbnail")
-                || path.endsWith(".jpg") || path.endsWith(".jpeg")
-                || path.endsWith(".png") || path.endsWith(".webp")
-                || path.endsWith(".gif") || path.endsWith(".svg")
-                || path.endsWith(".ico"))
-            return "🖼️ ပုံယူတာ";
-        if (path.endsWith(".js") || path.endsWith(".css")
-                || path.endsWith(".woff") || path.endsWith(".woff2")
-                || path.endsWith(".ttf") || path.contains("/font"))
-            return "📄 Website ဖိုင်";
-        if (path.contains("/api/") || path.contains("youtubei")
-                || path.contains("/v1/") || path.contains("/v2/")
-                || path.contains("/graphql"))
-            return "🔌 API ခေါ်တာ";
-        return "❓ အခြား request";
+    // Detailed Burmese explanation — see ApiExplainer.
+    static String purposeLabel(String method, String url, String payload) {
+        return ApiExplainer.shortLabel(method, url, payload);
     }
 
     private int dp(int v) {
@@ -454,10 +404,10 @@ public class MainActivity extends Activity {
         urlTv.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(urlTv);
         TextView label = new TextView(this);
-        label.setText(purposeLabel(r.url));
+        label.setText(purposeLabel(r.method, r.url, r.payload));
         label.setTextColor(MUTED);
         label.setTextSize(11.5f);
-        label.setSingleLine(true);
+        label.setMaxLines(2);
         label.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(label);
         row.addView(texts, tLp);
@@ -527,6 +477,51 @@ public class MainActivity extends Activity {
         if (!shown.isEmpty()) list.setSelection(shown.size() - 1);
     }
 
+    // Detail section; secret values masked by default with 👁️ eye toggle to reveal.
+    private void addDetailSection(LinearLayout parent, String heading,
+                                  String rawText, boolean maskable) {
+        if (heading != null) {
+            TextView h = new TextView(this);
+            h.setText(heading);
+            h.setTextColor(MUTED);
+            h.setTextSize(11);
+            h.setTypeface(Typeface.DEFAULT_BOLD);
+            h.setPadding(0, dp(12), 0, dp(4));
+            parent.addView(h);
+        }
+        String masked = maskable ? ApiExplainer.maskSecrets(rawText) : rawText;
+        boolean hasSecret = maskable && !masked.equals(rawText);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.TOP);
+        TextView body = new TextView(this);
+        body.setText(masked);
+        body.setTextColor(TXT);
+        body.setTextSize(12);
+        body.setTypeface(Typeface.MONOSPACE);
+        body.setTextIsSelectable(true);
+        row.addView(body, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (hasSecret) {
+            Button eye = new Button(this);
+            eye.setText("👁️");
+            eye.setTextSize(16);
+            eye.setAllCaps(false);
+            eye.setBackgroundColor(Color.TRANSPARENT);
+            eye.setPadding(dp(8), 0, dp(2), 0);
+            eye.setMinWidth(0);
+            eye.setMinimumWidth(0);
+            final boolean[] shown = {false};
+            eye.setOnClickListener(v -> {
+                shown[0] = !shown[0];
+                body.setText(shown[0] ? rawText : masked);
+                eye.setText(shown[0] ? "🙈" : "👁️");
+            });
+            row.addView(eye);
+        }
+        parent.addView(row);
+    }
+
     private void showDetail(Req r) {
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -542,33 +537,28 @@ public class MainActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText((r.method == null ? "?" : r.method.toUpperCase(Locale.US))
-                + " — " + purposeLabel(r.url));
+                + " — ဒီ API က ဘာလုပ်တာလဲ");
         title.setTextColor(TXT);
         title.setTextSize(15);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         sheet.addView(title);
 
-        StringBuilder sb = new StringBuilder();
-        if (r.status > 0) sb.append("Status ").append(r.status)
-                .append(r.status >= 200 && r.status < 300 ? " OK ✅" : " ⚠️").append("\n\n");
-        sb.append("URL\n").append(r.url);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setBackground(rounded(BG, BORDER, 10));
+        content.setPadding(dp(12), dp(12), dp(12), dp(12));
+        addDetailSection(content, null,
+                ApiExplainer.fullExplanation(r.method, r.url, r.payload, r.status), false);
+        addDetailSection(content, "URL", r.url, true);
         if (r.payload != null && !r.payload.isEmpty())
-            sb.append("\n\nPayload (ပို့တာ)\n").append(r.payload);
+            addDetailSection(content, "Payload (ပို့တာ)", r.payload, true);
         if (r.response != null && !r.response.isEmpty())
-            sb.append("\n\nResponse (ပြန်ရတာ)\n").append(r.response);
+            addDetailSection(content, "Response (ပြန်ရတာ)", r.response, true);
         if ("resource".equals(r.type))
-            sb.append("\n\n(ဒါက page resource — API အစစ်တွေက Network စာရင်းထဲက အရောင်နဲ့ ပြထားတာတွေ)");
-
-        TextView body = new TextView(this);
-        body.setText(sb.toString());
-        body.setTextColor(TXT);
-        body.setTextSize(12);
-        body.setTypeface(Typeface.MONOSPACE);
-        body.setTextIsSelectable(true);
-        body.setBackground(rounded(BG, BORDER, 10));
-        body.setPadding(dp(12), dp(12), dp(12), dp(12));
+            addDetailSection(content, null,
+                    "(ဒါက page resource — API အစစ်တွေက Network စာရင်းထဲက အရောင်နဲ့ ပြထားတာတွေ)", false);
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(body);
+        scroll.addView(content);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 (int) (getResources().getDisplayMetrics().heightPixels * 0.42));
@@ -842,10 +832,10 @@ public class MainActivity extends Activity {
                     apkResult.reconstructed, q, true);
         if (!apkResult.hosts.isEmpty())
             addSection("Host များ (" + apkResult.hosts.size() + " ခု)",
-                    apkResult.hosts, q, false);
+                    apkResult.hosts, q, true);
         if (!apkResult.paths.isEmpty())
             addSection("Path အပိုင်းများ (" + apkResult.paths.size() + " ခု)",
-                    apkResult.paths, q, false);
+                    apkResult.paths, q, true);
         if (apkResult.endpoints.isEmpty() && apkResult.hosts.isEmpty()) {
             TextView none = new TextView(this);
             none.setText("API လိပ်စာ မတွေ့ဘူး — ဒီ app က လိပ်စာတွေကို ဝှက်ထားနိုင်တယ်");
@@ -897,7 +887,7 @@ public class MainActivity extends Activity {
             texts.addView(urlTv);
             if (labelIt) {
                 TextView label = new TextView(this);
-                StringBuilder lt = new StringBuilder(purposeLabel(item));
+                StringBuilder lt = new StringBuilder(purposeLabel("API", item, ""));
                 if (apkResult.recovered.contains(item))
                     lt.append(" • ဝှက်ထားတာကို ဖော်တွေ့တာ");
                 String src = apkResult.sourceOf.get(item);
