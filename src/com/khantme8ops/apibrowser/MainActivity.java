@@ -2512,6 +2512,23 @@ public class MainActivity extends Activity {
                 + (host == null ? r.url : host)
                 + "\n" + purposeLabel(r.method, r.url, r.payload));
         sheet.addView(target);
+        final AutoFill.Result auto = AutoFill.build(r.url, r.method, r.payload);
+        if (auto.templated) {
+            TextView badge = new TextView(this);
+            badge.setText(s("✓ Auto ပြည့်ပြီးသား — လိုအပ်တာ အကုန် ဖြည့်ထားတယ်၊ "
+                            + "အဓိက တန်ဖိုးပဲ ပြင်ပြီး ပို့လိုက်",
+                    "✓ Auto-filled — everything required is filled in, "
+                            + "just edit the main value and send"));
+            badge.setTextColor(GREEN_TXT);
+            badge.setTextSize(12.5f);
+            badge.setTypeface(Typeface.DEFAULT_BOLD);
+            badge.setBackground(rounded(SOFT_GREEN, GREEN, 12));
+            badge.setPadding(dp(12), dp(9), dp(12), dp(9));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bLp.setMargins(0, dp(10), 0, 0);
+            sheet.addView(badge, bLp);
+        }
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -2525,7 +2542,7 @@ public class MainActivity extends Activity {
         mRow.setPadding(0, dp(6), 0, dp(4));
         String[] methods = {"GET", "POST", "PUT", "DELETE"};
         Button[] mBtns = new Button[methods.length];
-        final String[] method = {guessMethod(r)};
+        final String[] method = {auto.method};
         for (int i = 0; i < methods.length; i++) {
             final String mm = methods[i];
             Button b = chip(mm, mm.equals(method[0]));
@@ -2540,7 +2557,7 @@ public class MainActivity extends Activity {
         content.addView(mRow);
 
         content.addView(settingSub("URL"));
-        EditText urlField = testerField(r.url, "https://…", true);
+        EditText urlField = testerField(auto.url, "https://…", true);
         urlField.setSingleLine(false);
         LinearLayout.LayoutParams ufLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2586,10 +2603,15 @@ public class MainActivity extends Activity {
             headerRows.addView(row);
         };
         boolean hasPayload = r.payload != null && !r.payload.trim().isEmpty();
-        addHeaderRow.run();
-        if (hasPayload || "POST".equals(method[0])) {
-            headerFields.get(0)[0].setText("Content-Type");
-            headerFields.get(0)[1].setText("application/json");
+        if (auto.headers.isEmpty()) {
+            addHeaderRow.run();
+        } else {
+            for (String[] h : auto.headers) {
+                addHeaderRow.run();
+                EditText[] pair = headerFields.get(headerFields.size() - 1);
+                pair[0].setText(h[0]);
+                pair[1].setText(h[1]);
+            }
         }
         Button addHeader = new Button(this);
         addHeader.setText(s("+ Header ထည့်မယ်", "+ Add header"));
@@ -2605,14 +2627,43 @@ public class MainActivity extends Activity {
         // Body
         content.addView(settingSub(s("Body — ပို့မယ့် data (ကိုယ့်အချက်အလက် ကိုယ်ဖြည့်ပါ)",
                 "Body — data to send (fill in your own values)")));
-        EditText bodyField = testerField(
-                hasPayload ? r.payload : templateBody(r.url), "{ }", true);
+        EditText bodyField = testerField(auto.body, "{ }", true);
         bodyField.setMinLines(4);
         bodyField.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams bfLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bfLp.setMargins(0, dp(6), 0, dp(4));
         content.addView(bodyField, bfLp);
+
+        // Field guidance: what each auto-filled field means, which to edit.
+        if (!auto.fields.isEmpty()) {
+            content.addView(settingSub(s("Field လမ်းညွှန် — နှိပ်ရင် Body ဆီ သွားမယ်",
+                    "Field guide — tap to jump to the body")));
+            for (AutoFill.Field f : auto.fields) {
+                TextView row = new TextView(this);
+                String marker = f.editable
+                        ? s("✏️ ဒါကိုပဲ ပြင်ပါ", "✏️ Edit this one")
+                        : s("🔒 ပုံသေ — မပြင်နဲ့", "🔒 Fixed — don't edit");
+                row.setText(f.name + "  •  " + marker + "\n"
+                        + (langEn ? f.meaningEn : f.meaningMm));
+                row.setTextColor(f.editable ? TXT : MUTED);
+                row.setTextSize(12.5f);
+                row.setBackground(rounded(CARD, BORDER, 12));
+                row.setPadding(dp(12), dp(9), dp(12), dp(9));
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                rLp.setMargins(0, dp(6), 0, 0);
+                row.setOnClickListener(v -> {
+                    bodyField.requestFocus();
+                    String text = bodyField.getText().toString();
+                    int idx = text.indexOf("\"" + f.name + "\"");
+                    if (idx >= 0) bodyField.setSelection(
+                            Math.min(idx + f.name.length() + 2, text.length()));
+                });
+                content.addView(row, rLp);
+            }
+        }
 
         TextView result = new TextView(this);
         result.setTextColor(TXT);

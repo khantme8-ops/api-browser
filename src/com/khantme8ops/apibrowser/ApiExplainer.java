@@ -461,6 +461,12 @@ public final class ApiExplainer {
 
         StringBuilder sb = new StringBuilder();
         sb.append(t("ဘယ်လို သုံးရမလဲ", "How to use it")).append("\n");
+        sb.append(t("Tester ဖွင့်လိုက်ရင် လိုအပ်တဲ့ field တွေ (context လို ပုံသေဟာတွေပါ) "
+                        + "Auto ဖြည့်ထားပြီးသား ဖြစ်မယ် — ✏️ ပြထားတဲ့ အဓိက တန်ဖိုးပဲ ပြင်ပြီး "
+                        + "ပို့မယ် နှိပ်ရုံပဲ။ ",
+                "When you open the tester, the required fields (including fixed ones "
+                        + "like context) are auto-filled — just edit the ✏️ main value "
+                        + "and tap Send. "));
         sb.append(howTo(cat, m, inferred, url, p, body, svc, variant));
         sb.append("\n\n").append(t("ပြန်ရမယ့်အရာ", "What you get back")).append("\n");
         sb.append(responseGuide(cat, p, body, svc, status));
