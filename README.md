@@ -1,0 +1,62 @@
+# API Browser
+
+A tiny Android browser with a built-in **Network tab**. Open any website and
+API Browser shows the API requests that website makes — method, status, and
+the full endpoint URL — right on your phone, no PC or DevTools needed.
+
+Built for developers who only have a phone and want to discover how a
+website talks to its server: which endpoint it calls, what it sends
+(payload), and what comes back (response).
+
+## Features
+
+- Address bar + WebView browser (desktop user agent, JavaScript on)
+- Network panel capturing `fetch` / `XMLHttpRequest` API calls via injected
+  JavaScript, plus resource requests
+- Tap any request to see the full URL, method, status, payload, and a
+  response preview — with a one-tap **Copy URL** button
+- Filter: API calls only / everything, clear list, collapsible panel
+- Back button navigates WebView history first
+- ~17 KB APK, zero dependencies, plain Java
+
+## How it works
+
+When a page loads, the app injects a small script that wraps
+`window.fetch` and `XMLHttpRequest`, reporting each call (method, URL,
+request body, status, response preview) back to the app through a
+JavaScript bridge. Resource loads are also logged via
+`WebViewClient.shouldInterceptRequest`.
+
+Note: calls made before injection finishes may only appear as resource
+entries, and some sites (e.g. Google sign-in) block WebViews.
+
+## Build
+
+Requires JDK 17 and the Android SDK (build-tools + a platform). No Gradle,
+no dependencies — just `javac`, `d8`, `aapt2`, `zipalign`, `apksigner`:
+
+```bash
+export ANDROID_HOME=/path/to/android-sdk
+export KEYSTORE_FILE=/path/to/apibrowser.keystore
+export KEYSTORE_PASSWORD=...
+export KEY_PASSWORD=...
+./build.sh
+```
+
+This produces `API-Browser-v1.0.0.apk`.
+
+## Signing
+
+Every release is signed with the **same keystore** so updates install in
+place. The keystore is stored in this repo only in encrypted form
+(`ci/apibrowser-keystore.enc.b64`, OpenSSL AES-256-CBC + PBKDF2); the
+decryption password and key passwords live in GitHub Actions secrets
+(`APIBROWSER_ENCRYPTION_PASSWORD`, `APIBROWSER_KEYSTORE_PASSWORD`,
+`APIBROWSER_KEY_PASSWORD`, `APIBROWSER_KEY_ALIAS`). The GitHub Actions
+workflow decrypts the keystore at build time and signs the APK.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+Developed by Hein Min Khant ([@khantme8-ops](https://github.com/khantme8-ops)).
