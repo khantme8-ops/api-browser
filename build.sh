@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 : "${KEYSTORE_PASSWORD:?KEYSTORE_PASSWORD is not set}"
 : "${KEY_PASSWORD:?KEY_PASSWORD is not set}"
 KEY_ALIAS="${KEY_ALIAS:-apibrowser}"
-VERSION="${VERSION:-1.6.0}"
+VERSION="${VERSION:-1.6.1}"
 OUT="API-Browser-v${VERSION}.apk"
 
 BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"

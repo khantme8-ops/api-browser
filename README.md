@@ -52,7 +52,7 @@ export KEY_PASSWORD=...
 ./build.sh
 ```
 
-This produces `API-Browser-v1.6.0.apk`.
+This produces `API-Browser-v1.6.1.apk`.
 
 ## Signing
 
@@ -114,3 +114,14 @@ Developed by Hein Min Khant ([@Hein-Min-Khant](https://github.com/Hein-Min-Khant
   the next step. Bring your own Gemini API key (free from Google AI
   Studio); the model name is editable. Tokens, passwords and OTP codes
   are masked with `***` before anything is sent
+
+## v1.6.1
+
+- **AI Analyst model picker**: entering your Gemini API key automatically
+  fetches every model available to that key (`GET /v1beta/models`) and
+  shows them as a tappable list — display name plus model id, newest
+  first, only models that support `generateContent`. Tap to select; the
+  choice is remembered, and the last fetched list is cached on the device
+  so it appears instantly next time. A "Fetch models" button refreshes
+  the list, and the model field stays editable manually. No model name
+  is hardcoded anymore

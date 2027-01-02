@@ -108,6 +108,62 @@ public final class ApiExplainer {
         return out;
     }
 
+    /**
+     * Filter + sort Gemini models for the AI Analyst picker (v1.6.1).
+     * Input rows: {name, displayName, supportedMethodsCsv} as returned by
+     * GET /v1beta/models (name may carry the "models/" prefix).
+     * Output rows: {modelId, displayName} — only models supporting
+     * generateContent, newest version first, stable text/flash models
+     * before preview/image/audio variants. Pure Java for JVM testing.
+     */
+    public static List<String[]> filterSortGeminiModels(List<String[]> raw) {
+        List<String[]> out = new ArrayList<>();
+        if (raw == null) return out;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String[] r : raw) {
+            if (r == null || r.length < 3 || r[0] == null) continue;
+            String id = r[0].trim();
+            if (id.startsWith("models/")) id = id.substring("models/".length());
+            if (id.isEmpty() || !seen.add(id)) continue;
+            boolean canGenerate = false;
+            for (String m : r[2].split(",")) {
+                if (m.trim().equals("generateContent")) { canGenerate = true; break; }
+            }
+            if (!canGenerate) continue;
+            String display = (r[1] == null || r[1].trim().isEmpty())
+                    ? id : r[1].trim();
+            out.add(new String[]{id, display});
+        }
+        out.sort((a, b) -> {
+            int sa = geminiModelScore(a[0]), sb = geminiModelScore(b[0]);
+            if (sa != sb) return Integer.compare(sb, sa);
+            return a[0].compareTo(b[0]);
+        });
+        return out;
+    }
+
+    /** Higher = show earlier. Version number dominates; flash/stable text
+     *  models rank above preview/exp/image/audio/live variants. */
+    private static int geminiModelScore(String id) {
+        String s = id.toLowerCase(Locale.US);
+        int score = 0;
+        Matcher m = Pattern.compile("gemini-(\\d+)\\.(\\d+)").matcher(s);
+        if (m.find()) {
+            score += Integer.parseInt(m.group(1)) * 10000
+                    + Integer.parseInt(m.group(2)) * 1000;
+        } else {
+            Matcher m2 = Pattern.compile("gemini-(\\d+)").matcher(s);
+            if (m2.find()) score += Integer.parseInt(m2.group(1)) * 10000;
+        }
+        if (s.contains("flash")) score += 300;
+        if (s.contains("pro")) score += 200;
+        if (s.contains("preview") || s.contains("-exp")) score -= 400;
+        if (s.contains("image") || s.contains("tts") || s.contains("audio")
+                || s.contains("live") || s.contains("embedding")) score -= 600;
+        if (s.contains("latest")) score += 50;
+        return score;
+    }
+
     /** Replace {{phone}} {{id}} {{otp}} {{email}} placeholders. */
     public static String fillPlaceholders(String text, String phone,
                                           String id, String otp, String email) {

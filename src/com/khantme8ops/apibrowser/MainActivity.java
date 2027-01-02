@@ -2181,7 +2181,7 @@ public class MainActivity extends Activity {
         // ---- About / Developer ----
         col.addView(sectionHeader(s("အကြောင်း", "About")));
         LinearLayout about = groupCard();
-        about.addView(settingRow("ic_bolt", "API Browser", "v1.6.0", null));
+        about.addView(settingRow("ic_bolt", "API Browser", "v1.6.1", null));
         about.addView(divider());
         LinearLayout devRow = settingRow("ic_key",
                 s("ဖန်တီးသူ", "Developer"), "", null);
@@ -2216,7 +2216,7 @@ public class MainActivity extends Activity {
         col.addView(about);
 
         TextView footer = new TextView(this);
-        footer.setText("API Browser v1.6.0\n"
+        footer.setText("API Browser v1.6.1\n"
                 + s("ဖန်တီးသူ — ", "Developer — ") + "Hein Min Khant");
         footer.setTextColor(MUTED);
         footer.setTextSize(12);
@@ -4489,7 +4489,7 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
-    // ---- AI Analyst (v1.6.0) — user's own Gemini API key ----
+    // ---- AI Analyst (v1.6.0, model picker v1.6.1) — user's own Gemini key ----
 
     private void showAiAnalyst() {
         LinearLayout sheet = new LinearLayout(this);
@@ -4523,8 +4523,9 @@ public class MainActivity extends Activity {
         keyField.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         EditText modelField = testerField(
-                prefs.getString("ai_model", "gemini-2.5-flash"),
-                s("Model (ဥပမာ gemini-2.5-flash)", "Model (e.g. gemini-2.5-flash)"),
+                prefs.getString("ai_model", ""),
+                s("Model — API key ထည့်ရင် ရနိုင်တဲ့ model စာရင်း ပေါ်လာမယ်",
+                        "Model — enter your API key to load available models"),
                 true);
         EditText inputField = testerField("",
                 s("API request / response / error ဒီမှာ ထည့်ပါ",
@@ -4537,6 +4538,17 @@ public class MainActivity extends Activity {
                 s("မေးချင်တာ ရေးပါ", "Your question"), false);
         questionField.setMinLines(2);
         questionField.setGravity(Gravity.TOP);
+
+        // Model picker (v1.6.1): fetched from the user's own key
+        Button fetchModelsBtn = otpButton(
+                s("Model တွေ ယူမယ်", "Fetch models"), false);
+        TextView modelStatus = settingSub(s(
+                "API key ထည့်လိုက်တာနဲ့ ဒီ key နဲ့ သုံးလို့ရတဲ့ model "
+                        + "အကုန်လုံးကို အလိုအလျောက် ယူပြပေးမယ်",
+                "Enter your API key and all models available to it "
+                        + "will load automatically"));
+        LinearLayout modelList = new LinearLayout(this);
+        modelList.setOrientation(LinearLayout.VERTICAL);
 
         String[][] aiFields = {
                 {s("Gemini API key", "Gemini API key")},
@@ -4569,6 +4581,18 @@ public class MainActivity extends Activity {
                 });
                 content.addView(eye, eyeLp);
             }
+            if (i == 1) {
+                LinearLayout.LayoutParams fetchLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                fetchLp.setMargins(0, dp(8), 0, 0);
+                content.addView(fetchModelsBtn, fetchLp);
+                modelStatus.setPadding(0, dp(8), 0, dp(2));
+                content.addView(modelStatus);
+                content.addView(modelList, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
             if (i == 2 && !lastApiResponse.isEmpty()) {
                 Button lastBtn = otpButton(
                         s("နောက်ဆုံး response ထည့်မယ်", "Use last response"), false);
@@ -4579,6 +4603,177 @@ public class MainActivity extends Activity {
                 lastBtn.setOnClickListener(v -> inputField.setText(lastApiResponse));
                 content.addView(lastBtn, lastLp);
             }
+        }
+
+        // Fetch available models for the entered key (v1.6.1)
+        final boolean[] fetchingModels = {false};
+        final boolean[] forceFetch = {false};
+        final String[] lastFetchedKey = {""};
+        Runnable fetchModels = () -> {
+            String key = keyField.getText().toString().trim();
+            if (key.isEmpty()) {
+                modelStatus.setTextColor(RED_TXT);
+                modelStatus.setText(s(
+                        "⚠️ Gemini API key အရင် ထည့်ပါ — Google AI Studio "
+                                + "(aistudio.google.com) မှာ အခမဲ့ ထုတ်လို့ရတယ်",
+                        "⚠️ Enter your Gemini API key first — get one free at "
+                                + "Google AI Studio (aistudio.google.com)"));
+                return;
+            }
+            if (fetchingModels[0]) return;
+            if (!forceFetch[0] && key.equals(lastFetchedKey[0])) return;
+            forceFetch[0] = false;
+            fetchingModels[0] = true;
+            fetchModelsBtn.setEnabled(false);
+            fetchModelsBtn.setText(s("Model တွေ ယူနေတယ်… ⏳",
+                    "Fetching models… ⏳"));
+            modelStatus.setTextColor(MUTED);
+            modelStatus.setText(s("Model တွေ ယူနေတယ်…",
+                    "Fetching available models…"));
+            geminiFetchModels(key, (code, body, ms, error) -> {
+                fetchingModels[0] = false;
+                fetchModelsBtn.setEnabled(true);
+                fetchModelsBtn.setText(s("Model တွေ ယူမယ်", "Fetch models"));
+                if (error != null) {
+                    modelStatus.setTextColor(RED_TXT);
+                    modelStatus.setText(s("⚠️ Model စာရင်း ယူလို့ မရဘူး — ",
+                            "⚠️ Could not fetch models — ") + error
+                            + s("\nInternet ရှိရဲ့လား စစ်ကြည့်ပါ",
+                                    "\nCheck your internet connection"));
+                    return;
+                }
+                if (code >= 200 && code < 300) {
+                    List<String[]> raw = new ArrayList<>();
+                    try {
+                        JSONArray arr = new JSONObject(body)
+                                .optJSONArray("models");
+                        if (arr != null) {
+                            for (int j = 0; j < arr.length(); j++) {
+                                JSONObject mo = arr.getJSONObject(j);
+                                JSONArray methods = mo.optJSONArray(
+                                        "supportedGenerationMethods");
+                                StringBuilder csv = new StringBuilder();
+                                if (methods != null) {
+                                    for (int k = 0; k < methods.length(); k++) {
+                                        if (csv.length() > 0) csv.append(",");
+                                        csv.append(methods.optString(k, ""));
+                                    }
+                                }
+                                raw.add(new String[]{
+                                        mo.optString("name", ""),
+                                        mo.optString("displayName", ""),
+                                        csv.toString()});
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                    List<String[]> models =
+                            ApiExplainer.filterSortGeminiModels(raw);
+                    if (models.isEmpty()) {
+                        modelStatus.setTextColor(RED_TXT);
+                        modelStatus.setText(s(
+                                "⚠️ ဒီ key နဲ့ သုံးလို့ရတဲ့ model မတွေ့ဘူး — "
+                                        + "key မှန်ရဲ့လား စစ်ကြည့်ပါ",
+                                "⚠️ No usable models found for this key — "
+                                        + "check the key"));
+                        return;
+                    }
+                    lastFetchedKey[0] = key;
+                    prefs.edit().putString("ai_gemini_key", key).apply();
+                    saveCachedAiModels(key, models);
+                    String current = modelField.getText().toString().trim();
+                    if (current.isEmpty()) {
+                        current = models.get(0)[0];
+                        modelField.setText(current);
+                        prefs.edit().putString("ai_model", current).apply();
+                    }
+                    renderAiModelList(modelList, models, modelField,
+                            modelStatus);
+                    boolean inList = false;
+                    for (String[] mo : models)
+                        if (mo[0].equals(current)) { inList = true; break; }
+                    modelStatus.setTextColor(inList ? GREEN_TXT : RED_TXT);
+                    modelStatus.setText(s(
+                            "✅ Model " + models.size() + " ခု ရပြီ (" + ms
+                                    + "ms) — သုံးချင်တာ နှိပ်ရွေးပါ",
+                            "✅ " + models.size() + " models loaded (" + ms
+                                    + "ms) — tap one to select it")
+                            + (inList ? "" : s(
+                                    "\n⚠️ အခု ရွေးထားတဲ့ \"" + current
+                                            + "\" က ဒီစာရင်းထဲမှာ မပါဘူး — "
+                                            + "သုံးလို့ မရနိုင်ဘူး၊ စာရင်းထဲက "
+                                            + "တစ်ခု ရွေးပါ",
+                                    "\n⚠️ Selected \"" + current
+                                            + "\" is not in this list and may "
+                                            + "be unavailable — pick one above")));
+                    return;
+                }
+                String detail = "";
+                try {
+                    detail = new JSONObject(body).optJSONObject("error")
+                            .optString("message", "");
+                } catch (Exception ignored) {}
+                modelStatus.setTextColor(RED_TXT);
+                if (code == 400 || code == 401 || code == 403) {
+                    modelStatus.setText(s(
+                            "⚠️ API key မှားနေတယ် (Status " + code + ") — "
+                                    + "Google AI Studio ကနေ key ကို "
+                                    + "ပြန်ကူးပြီး စစ်ကြည့်ပါ",
+                            "⚠️ API key looks wrong (Status " + code
+                                    + ") — re-copy it from Google AI Studio"));
+                } else if (code == 429) {
+                    modelStatus.setText(s(
+                            "⚠️ အခမဲ့ quota ကုန်သွားပြီ (Status 429) — "
+                                    + "ခဏစောင့်ပြီး ပြန်စမ်းပါ",
+                            "⚠️ Free quota used up (Status 429) — wait a "
+                                    + "bit and try again"));
+                } else {
+                    modelStatus.setText(s(
+                            "⚠️ Model စာရင်း ယူလို့ မရဘူး (Status " + code + ")",
+                            "⚠️ Could not fetch models (Status " + code + ")"));
+                }
+                if (!detail.isEmpty())
+                    modelStatus.append("\n" + detail);
+            });
+        };
+        fetchModelsBtn.setOnClickListener(v -> {
+            forceFetch[0] = true;
+            fetchModels.run();
+        });
+        // Auto-fetch when a key is pasted/typed (debounced) or focus leaves
+        final Runnable[] debounce = new Runnable[1];
+        keyField.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence cs, int a,
+                    int b, int c) {}
+            @Override public void onTextChanged(CharSequence cs, int a,
+                    int b, int c) {}
+            @Override public void afterTextChanged(Editable e) {
+                if (debounce[0] != null)
+                    keyField.removeCallbacks(debounce[0]);
+                String key = e.toString().trim();
+                if (key.length() < 10 || key.equals(lastFetchedKey[0]))
+                    return;
+                debounce[0] = fetchModels;
+                keyField.postDelayed(debounce[0], 900);
+            }
+        });
+        keyField.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus
+                    && keyField.getText().toString().trim().length() >= 10)
+                fetchModels.run();
+        });
+        // Cached list instantly, then refresh if a key is already saved
+        String savedKey = keyField.getText().toString().trim();
+        if (!savedKey.isEmpty()) {
+            List<String[]> cached = loadCachedAiModels(savedKey);
+            if (!cached.isEmpty()) {
+                renderAiModelList(modelList, cached, modelField, modelStatus);
+                modelStatus.setTextColor(MUTED);
+                modelStatus.setText(s(
+                        "Model " + cached.size() + " ခု (သိမ်းထားတာ) — "
+                                + "အသစ် ပြန်ယူနေတယ်…",
+                        cached.size() + " models (cached) — refreshing…"));
+            }
+            fetchModels.run();
         }
 
         // Quick questions
@@ -4640,7 +4835,6 @@ public class MainActivity extends Activity {
         analyzeBtn.setOnClickListener(v -> {
             String key = keyField.getText().toString().trim();
             String model = modelField.getText().toString().trim();
-            if (model.isEmpty()) model = "gemini-2.5-flash";
             String input = inputField.getText().toString().trim();
             String question = questionField.getText().toString().trim();
             if (key.isEmpty()) {
@@ -4650,6 +4844,15 @@ public class MainActivity extends Activity {
                                 + "(aistudio.google.com) မှာ အခမဲ့ ထုတ်လို့ရတယ်",
                         "⚠️ Enter your Gemini API key first — get one free at "
                                 + "Google AI Studio (aistudio.google.com)"));
+                return;
+            }
+            if (model.isEmpty()) {
+                status.setTextColor(RED_TXT);
+                status.setText(s(
+                        "⚠️ Model အရင် ရွေးပါ — API key ထည့်ပြီး "
+                                + "\"Model တွေ ယူမယ်\" နှိပ်ရင် စာရင်း ပေါ်လာမယ်",
+                        "⚠️ Pick a model first — enter your API key and tap "
+                                + "\"Fetch models\""));
                 return;
             }
             if (input.isEmpty()) {
@@ -4764,6 +4967,131 @@ public class MainActivity extends Activity {
             w.setGravity(Gravity.BOTTOM);
         }
         dialog.show();
+    }
+
+    /** Render fetched Gemini models as selectable rows (v1.6.1). */
+    private void renderAiModelList(LinearLayout container,
+                                   List<String[]> models,
+                                   EditText modelField,
+                                   TextView modelStatus) {
+        container.removeAllViews();
+        String current = modelField.getText().toString().trim();
+        for (String[] mo : models) {
+            final String id = mo[0];
+            boolean selected = id.equals(current);
+            Button row = new Button(this);
+            row.setText((selected ? "✓ " : "") + mo[1] + "\n" + id);
+            row.setTextColor(selected ? GREEN_TXT : TXT);
+            row.setTextSize(13);
+            row.setTypeface(selected ? Typeface.DEFAULT_BOLD
+                    : Typeface.DEFAULT);
+            row.setAllCaps(false);
+            row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            row.setBackground(rounded(selected ? SOFT_GREEN : CARD,
+                    selected ? GREEN_TXT : BORDER, 10));
+            row.setPadding(dp(12), dp(8), dp(12), dp(8));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, dp(6), 0, 0);
+            row.setOnClickListener(v -> {
+                modelField.setText(id);
+                prefs.edit().putString("ai_model", id).apply();
+                renderAiModelList(container, models, modelField, modelStatus);
+                modelStatus.setTextColor(GREEN_TXT);
+                modelStatus.setText(s("✅ ရွေးထားတဲ့ model: " + id,
+                        "✅ Selected model: " + id));
+            });
+            container.addView(row, lp);
+        }
+    }
+
+    private String aiKeyFingerprint(String key) {
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(key.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 8 && i < hash.length; i++)
+                sb.append(String.format(Locale.US, "%02x", hash[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return String.valueOf(key.hashCode());
+        }
+    }
+
+    private void saveCachedAiModels(String key, List<String[]> models) {
+        try {
+            JSONArray arr = new JSONArray();
+            for (String[] mo : models) {
+                JSONObject o = new JSONObject();
+                o.put("id", mo[0]);
+                o.put("display", mo[1]);
+                arr.put(o);
+            }
+            prefs.edit()
+                    .putString("ai_models_cache", arr.toString())
+                    .putString("ai_models_cache_key", aiKeyFingerprint(key))
+                    .apply();
+        } catch (Exception ignored) {}
+    }
+
+    private List<String[]> loadCachedAiModels(String key) {
+        List<String[]> out = new ArrayList<>();
+        if (!aiKeyFingerprint(key).equals(
+                prefs.getString("ai_models_cache_key", "")))
+            return out;
+        try {
+            JSONArray arr = new JSONArray(
+                    prefs.getString("ai_models_cache", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                String id = o.optString("id", "");
+                if (!id.isEmpty())
+                    out.add(new String[]{id,
+                            o.optString("display", id)});
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    /** GET /v1beta/models with the user's own key (v1.6.1). */
+    private void geminiFetchModels(String apiKey, OtpCallback cb) {
+        new Thread(() -> {
+            long t0 = System.currentTimeMillis();
+            try {
+                HttpURLConnection conn = openConn(
+                        "https://generativelanguage.googleapis.com"
+                                + "/v1beta/models");
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("x-goog-api-key", apiKey);
+                int code = conn.getResponseCode();
+                InputStream in = code >= 400 ? conn.getErrorStream()
+                        : conn.getInputStream();
+                String resp = "";
+                if (in != null) {
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0 && bos.size() < 1_000_000)
+                        bos.write(buf, 0, n);
+                    in.close();
+                    resp = bos.toString("UTF-8");
+                }
+                conn.disconnect();
+                final int fCode = code;
+                final String fResp = resp;
+                final long fMs = System.currentTimeMillis() - t0;
+                runOnUiThread(() -> cb.done(fCode, fResp, fMs, null));
+            } catch (Exception e) {
+                final String msg = e.getMessage() == null
+                        ? e.toString() : e.getMessage();
+                final long fMs = System.currentTimeMillis() - t0;
+                runOnUiThread(() -> cb.done(0, "", fMs, msg));
+            }
+        }).start();
     }
 
     private void geminiAnalyze(String apiKey, String model, String prompt,
