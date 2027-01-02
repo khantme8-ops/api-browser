@@ -52,7 +52,7 @@ export KEY_PASSWORD=...
 ./build.sh
 ```
 
-This produces `API-Browser-v1.2.0.apk`.
+This produces `API-Browser-v1.5.0.apk`.
 
 ## Signing
 
@@ -68,7 +68,7 @@ workflow decrypts the keystore at build time and signs the APK.
 
 MIT — see [LICENSE](LICENSE).
 
-Developed by Hein Min Khant ([@khantme8-ops](https://github.com/khantme8-ops)).
+Developed by Hein Min Khant ([@Hein-Min-Khant](https://github.com/Hein-Min-Khant)).
 
 ## v1.4.0
 
@@ -78,3 +78,17 @@ Developed by Hein Min Khant ([@khantme8-ops](https://github.com/khantme8-ops)).
   (Shizuku API 13.1.5 vendored in `lib/`, Apache License 2.0)
 - Human-like usage guide for every endpoint, in Myanmar and English
 - Developer: Hein Min Khant
+
+## v1.5.0
+
+- **Tools tab** with developer tools: JSON formatter/validator, Base64
+  encode/decode, JWT decoder, MD5/SHA-1/SHA-256 hash, regex tester, URL
+  encode/decode, and a timestamp converter — each with a copy button
+- **Saved APIs**: save any discovered or tested API with a name, reopen it
+  in the tester with one tap, or delete it
+- **Export as code**: turn a request into a cURL command or Java / Kotlin /
+  Python code, ready to copy or share
+- Response viewer: syntax-colored pretty JSON, search inside the response,
+  status + response time + size shown clearly
+- Tester now shows fillable fields for URL query parameters (including
+  empty ones like `?q=&page=`) and writes the values back into the URL

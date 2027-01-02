@@ -74,6 +74,18 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import android.text.Spannable;
+import android.text.SpannableString;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.security.MessageDigest;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.TimeZone;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
 
@@ -163,7 +175,10 @@ public class MainActivity extends Activity {
     private LinearLayout navWeb;
     private LinearLayout navApk;
     private LinearLayout navHistory;
+    private LinearLayout navTools;
     private LinearLayout navSettings;
+    private ScrollView toolsScreen;
+    private LinearLayout savedList;
     private ScrollView historyScreen;
     private ScrollView settingsScreen;
     private LinearLayout historyList;
@@ -323,7 +338,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams gearLp =
                 new LinearLayout.LayoutParams(dp(38), dp(38));
         gearLp.setMargins(dp(4), 0, 0, 0);
-        gear.setOnClickListener(v -> showTab(3));
+        gear.setOnClickListener(v -> showTab(4));
         header.addView(gear, gearLp);
         root.addView(header);
 
@@ -520,6 +535,10 @@ public class MainActivity extends Activity {
         historyScreen = buildHistoryScreen();
         historyScreen.setVisibility(View.GONE);
         container.addView(historyScreen, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        toolsScreen = buildToolsScreen();
+        toolsScreen.setVisibility(View.GONE);
+        container.addView(toolsScreen, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         settingsScreen = buildSettingsScreen();
         settingsScreen.setVisibility(View.GONE);
@@ -835,6 +854,38 @@ public class MainActivity extends Activity {
         sheet.addView(copy, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        LinearLayout detailActions = new LinearLayout(this);
+        detailActions.setOrientation(LinearLayout.HORIZONTAL);
+        Button saveBtn = new Button(this);
+        saveBtn.setText(s("သိမ်းမယ်", "Save API"));
+        saveBtn.setTextColor(GREEN_TXT);
+        saveBtn.setTextSize(13.5f);
+        saveBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        saveBtn.setAllCaps(false);
+        saveBtn.setBackground(rounded(CARD, BORDER, 10));
+        saveBtn.setPadding(dp(12), dp(11), dp(12), dp(11));
+        saveBtn.setOnClickListener(v -> promptSaveApi(guessMethod(r), r.url,
+                new ArrayList<>(), r.payload == null ? "" : r.payload));
+        LinearLayout.LayoutParams daLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        daLp.setMargins(0, dp(10), dp(8), 0);
+        detailActions.addView(saveBtn, daLp);
+        Button exportBtn = new Button(this);
+        exportBtn.setText(s("Code ထုတ်မယ်", "Export code"));
+        exportBtn.setTextColor(GREEN_TXT);
+        exportBtn.setTextSize(13.5f);
+        exportBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        exportBtn.setAllCaps(false);
+        exportBtn.setBackground(rounded(CARD, BORDER, 10));
+        exportBtn.setPadding(dp(12), dp(11), dp(12), dp(11));
+        exportBtn.setOnClickListener(v -> showExport(guessMethod(r), r.url,
+                new ArrayList<>(), r.payload == null ? "" : r.payload));
+        LinearLayout.LayoutParams deLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        deLp.setMargins(0, dp(10), 0, 0);
+        detailActions.addView(exportBtn, deLp);
+        sheet.addView(detailActions);
+
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setView(sheet)
                 .create();
@@ -905,8 +956,11 @@ public class MainActivity extends Activity {
         navHistory = navTab("ic_clock", "History", false);
         navHistory.setOnClickListener(v -> showTab(2));
         nav.addView(navHistory, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        navTools = navTab("ic_flask", "Tools", false);
+        navTools.setOnClickListener(v -> showTab(3));
+        nav.addView(navTools, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         navSettings = navTab("ic_gear", "Settings", false);
-        navSettings.setOnClickListener(v -> showTab(3));
+        navSettings.setOnClickListener(v -> showTab(4));
         nav.addView(navSettings, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         wrap.addView(nav, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -945,15 +999,18 @@ public class MainActivity extends Activity {
         websiteScreen.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
         apkScreen.setVisibility(tab == 1 ? View.VISIBLE : View.GONE);
         historyScreen.setVisibility(tab == 2 ? View.VISIBLE : View.GONE);
-        settingsScreen.setVisibility(tab == 3 ? View.VISIBLE : View.GONE);
+        toolsScreen.setVisibility(tab == 3 ? View.VISIBLE : View.GONE);
+        settingsScreen.setVisibility(tab == 4 ? View.VISIBLE : View.GONE);
         styleNavTab(navWeb, tab == 0);
         styleNavTab(navApk, tab == 1);
         styleNavTab(navHistory, tab == 2);
-        styleNavTab(navSettings, tab == 3);
+        styleNavTab(navTools, tab == 3);
+        styleNavTab(navSettings, tab == 4);
         View shown = tab == 0 ? websiteScreen : tab == 1 ? apkScreen
-                : tab == 2 ? historyScreen : settingsScreen;
+                : tab == 2 ? historyScreen : tab == 3 ? toolsScreen : settingsScreen;
         fadeIn(shown);
         if (tab == 2) renderHistory();
+        if (tab == 3) renderSavedApis();
     }
 
     private ScrollView buildApkScreen() {
@@ -2123,7 +2180,7 @@ public class MainActivity extends Activity {
         // ---- About / Developer ----
         col.addView(sectionHeader(s("အကြောင်း", "About")));
         LinearLayout about = groupCard();
-        about.addView(settingRow("ic_bolt", "API Browser", "v1.4.0", null));
+        about.addView(settingRow("ic_bolt", "API Browser", "v1.5.0", null));
         about.addView(divider());
         LinearLayout devRow = settingRow("ic_key",
                 s("ဖန်တီးသူ", "Developer"), "", null);
@@ -2143,12 +2200,12 @@ public class MainActivity extends Activity {
         about.addView(divider());
         LinearLayout repoRow = settingRow("ic_globe",
                 s("GitHub repo ဖွင့်မယ်", "Open GitHub repo"),
-                "github.com/khantme8-ops/api-browser",
+                "github.com/Hein-Min-Khant/api-browser",
                 icon("ic_chevron", 18, MUTED));
         repoRow.setOnClickListener(v -> {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://github.com/khantme8-ops/api-browser")));
+                        Uri.parse("https://github.com/Hein-Min-Khant/api-browser")));
             } catch (Exception e) {
                 Toast.makeText(this, s("Browser မတွေ့ဘူး", "No browser found"),
                         Toast.LENGTH_SHORT).show();
@@ -2158,7 +2215,7 @@ public class MainActivity extends Activity {
         col.addView(about);
 
         TextView footer = new TextView(this);
-        footer.setText("API Browser v1.4.0\n"
+        footer.setText("API Browser v1.5.0\n"
                 + s("ဖန်တီးသူ — ", "Developer — ") + "Hein Min Khant");
         footer.setTextColor(MUTED);
         footer.setTextSize(12);
@@ -2496,6 +2553,25 @@ public class MainActivity extends Activity {
     }
 
     private void openTester(Req r) {
+        openTesterInternal(r, AutoFill.build(r.url, r.method, r.payload));
+    }
+
+    private void openTesterSaved(String method, String url,
+                                 List<String[]> headers, String body) {
+        Req r = new Req();
+        r.method = method;
+        r.url = url;
+        r.type = "api";
+        r.payload = body;
+        AutoFill.Result auto = new AutoFill.Result();
+        auto.method = method;
+        auto.url = url;
+        auto.body = body;
+        auto.headers.addAll(headers);
+        openTesterInternal(r, auto);
+    }
+
+    private void openTesterInternal(Req r, AutoFill.Result autoIn) {
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setBackgroundColor(PANEL);
@@ -2512,7 +2588,7 @@ public class MainActivity extends Activity {
                 + (host == null ? r.url : host)
                 + "\n" + purposeLabel(r.method, r.url, r.payload));
         sheet.addView(target);
-        final AutoFill.Result auto = AutoFill.build(r.url, r.method, r.payload);
+        final AutoFill.Result auto = autoIn;
         if (auto.templated) {
             TextView badge = new TextView(this);
             badge.setText(s("✓ Auto ပြည့်ပြီးသား — လိုအပ်တာ အကုန် ဖြည့်ထားတယ်၊ "
@@ -2563,6 +2639,42 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ufLp.setMargins(0, dp(6), 0, dp(10));
         content.addView(urlField, ufLp);
+
+        // Fillable fields for URL query parameters (including empty ones
+        // like ?q=&page=) — values are written back into the URL on send.
+        final List<String> queryKeys = new ArrayList<>();
+        final List<EditText> queryFields = new ArrayList<>();
+        List<String[]> queryParams = parseQueryParams(auto.url);
+        if (!queryParams.isEmpty()) {
+            content.addView(settingSub(s("Query တန်ဖိုးများ — ဒီမှာဖြည့်ပါ",
+                    "Query values — fill them in here")));
+            for (String[] qp : queryParams) {
+                LinearLayout qRow = new LinearLayout(this);
+                qRow.setOrientation(LinearLayout.HORIZONTAL);
+                qRow.setGravity(Gravity.CENTER_VERTICAL);
+                TextView qKey = new TextView(this);
+                qKey.setText(qp[0] + " =");
+                qKey.setTextColor(GREEN_TXT);
+                qKey.setTextSize(13);
+                qKey.setTypeface(Typeface.MONOSPACE);
+                qRow.addView(qKey);
+                EditText qVal = testerField(qp[1],
+                        s("တန်ဖိုး ရိုက်ပါ", "type a value"), true);
+                qVal.setSingleLine(true);
+                LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                qLp.setMargins(dp(8), dp(6), 0, 0);
+                qRow.addView(qVal, qLp);
+                content.addView(qRow);
+                queryKeys.add(qp[0]);
+                queryFields.add(qVal);
+            }
+            TextView qNote = settingSub(s(
+                    "ဖြည့်လိုက်တဲ့ တန်ဖိုးတွေကို ပို့တဲ့အခါ URL ထဲ အလိုအလျောက် ထည့်ပေးမယ်",
+                    "Filled values are written into the URL automatically when you send"));
+            qNote.setPadding(0, dp(4), 0, dp(6));
+            content.addView(qNote);
+        }
 
         // Headers
         content.addView(settingSub("Headers"));
@@ -2682,6 +2794,34 @@ public class MainActivity extends Activity {
         sLp.setMargins(0, dp(6), 0, dp(12));
         sheet.addView(scroll, sLp);
 
+        LinearLayout testerActions = new LinearLayout(this);
+        testerActions.setOrientation(LinearLayout.HORIZONTAL);
+        Button tSave = new Button(this);
+        tSave.setText(s("သိမ်းမယ်", "Save API"));
+        tSave.setTextColor(GREEN_TXT);
+        tSave.setTextSize(13.5f);
+        tSave.setTypeface(Typeface.DEFAULT_BOLD);
+        tSave.setAllCaps(false);
+        tSave.setBackground(rounded(CARD, BORDER, 10));
+        tSave.setPadding(dp(12), dp(11), dp(12), dp(11));
+        LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tsLp.setMargins(0, 0, dp(8), dp(10));
+        testerActions.addView(tSave, tsLp);
+        Button tExport = new Button(this);
+        tExport.setText(s("Code ထုတ်မယ်", "Export code"));
+        tExport.setTextColor(GREEN_TXT);
+        tExport.setTextSize(13.5f);
+        tExport.setTypeface(Typeface.DEFAULT_BOLD);
+        tExport.setAllCaps(false);
+        tExport.setBackground(rounded(CARD, BORDER, 10));
+        tExport.setPadding(dp(12), dp(11), dp(12), dp(11));
+        LinearLayout.LayoutParams teLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        teLp.setMargins(0, 0, 0, dp(10));
+        testerActions.addView(tExport, teLp);
+        sheet.addView(testerActions);
+
         Button send = new Button(this);
         send.setText(s("ပို့မယ်", "Send"));
         setBtnIcon(send, "ic_send");
@@ -2700,18 +2840,20 @@ public class MainActivity extends Activity {
             w.setBackgroundDrawable(rounded(PANEL, BORDER, 16));
             w.setGravity(Gravity.BOTTOM);
         }
+        tSave.setOnClickListener(v -> promptSaveApi(method[0],
+                applyQueryValues(urlField.getText().toString().trim(), queryKeys, queryFields),
+                collectHeaders(headerFields), bodyField.getText().toString()));
+        tExport.setOnClickListener(v -> showExport(method[0],
+                applyQueryValues(urlField.getText().toString().trim(), queryKeys, queryFields),
+                collectHeaders(headerFields), bodyField.getText().toString()));
         send.setOnClickListener(v -> {
-            String url = urlField.getText().toString().trim();
+            String url = applyQueryValues(urlField.getText().toString().trim(),
+                    queryKeys, queryFields);
             if (!url.startsWith("http://") && !url.startsWith("https://")) {
                 result.setText(s("⚠️ URL က https:// နဲ့ စရမယ်", "⚠️ URL must start with https://"));
                 return;
             }
-            List<String[]> headers = new ArrayList<>();
-            for (EditText[] pair : headerFields) {
-                String k = pair[0].getText().toString().trim();
-                String val = pair[1].getText().toString().trim();
-                if (!k.isEmpty()) headers.add(new String[]{k, val});
-            }
+            List<String[]> headers = collectHeaders(headerFields);
             String body = bodyField.getText().toString();
             send.setEnabled(false);
             send.setText(s("ပို့နေတယ်… ⏳", "Sending… ⏳"));
@@ -2760,9 +2902,10 @@ public class MainActivity extends Activity {
                         respBody = bos.toString("UTF-8");
                     }
                     conn.disconnect();
+                    long sizeBytes = respBody.getBytes(StandardCharsets.UTF_8).length;
                     statusLine = (code >= 200 && code < 300 ? "✅ " : "⚠️ ")
                             + "Status " + code + " — " + ApiExplainer.statusMeaning(code)
-                            + " • " + ms + "ms";
+                            + " • " + ms + "ms • " + formatSize(sizeBytes);
                 } catch (Exception e) {
                     statusLine = s("⚠️ ပို့လို့ မရဘူး — ", "⚠️ Could not send — ")
                             + e.getMessage()
@@ -2783,7 +2926,7 @@ public class MainActivity extends Activity {
                         String shown = fBody.length() > 20000
                                 ? fBody.substring(0, 20000) + s("\n… (ရှည်လို့ ဖြတ်ထားတယ်)", "\n… (truncated)")
                                 : fBody;
-                        addDetailSection(resultBox, "Response", shown, true);
+                        addResponseViewer(resultBox, shown);
                         Button copyResp = new Button(this);
                         copyResp.setText(s("Response ကူးမယ်", "Copy response"));
                         copyResp.setTextColor(GREEN_TXT);
@@ -2896,6 +3039,823 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    // ================= v1.5.0: Saved APIs, Export, Dev Tools =================
+
+    private void copyText(String label, String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(ClipData.newPlainText(label, text));
+        Toast.makeText(this, s("ကူးပြီးပြီ ✅", "Copied ✅"), Toast.LENGTH_SHORT).show();
+    }
+
+    private void shareText(String text) {
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(i, s("မျှဝေမယ်", "Share")));
+        } catch (Exception e) {
+            Toast.makeText(this, s("မျှဝေလို့ မရဘူး", "Could not share"),
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private List<String[]> collectHeaders(List<EditText[]> headerFields) {
+        List<String[]> headers = new ArrayList<>();
+        for (EditText[] pair : headerFields) {
+            String k = pair[0].getText().toString().trim();
+            String val = pair[1].getText().toString().trim();
+            if (!k.isEmpty()) headers.add(new String[]{k, val});
+        }
+        return headers;
+    }
+
+    private String formatSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024)
+            return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0));
+    }
+
+    // ---- Query parameter fillable fields ----
+
+    private List<String[]> parseQueryParams(String url) {
+        List<String[]> out = new ArrayList<>();
+        if (url == null) return out;
+        int q = url.indexOf('?');
+        if (q < 0 || q == url.length() - 1) return out;
+        String query = url.substring(q + 1);
+        int hash = query.indexOf('#');
+        if (hash >= 0) query = query.substring(0, hash);
+        for (String pair : query.split("&")) {
+            if (pair.isEmpty()) continue;
+            int eq = pair.indexOf('=');
+            String k = eq >= 0 ? pair.substring(0, eq) : pair;
+            String v = eq >= 0 ? pair.substring(eq + 1) : "";
+            try { k = URLDecoder.decode(k, "UTF-8"); } catch (Exception ignored) {}
+            try { v = URLDecoder.decode(v, "UTF-8"); } catch (Exception ignored) {}
+            if (!k.isEmpty()) out.add(new String[]{k, v});
+        }
+        return out;
+    }
+
+    private String applyQueryValues(String url, List<String> keys,
+                                    List<EditText> fields) {
+        if (url == null || keys.isEmpty()) return url;
+        Map<String, String> values = new LinkedHashMap<>();
+        for (int i = 0; i < keys.size(); i++)
+            values.put(keys.get(i), fields.get(i).getText().toString().trim());
+        String fragment = "";
+        int hash = url.indexOf('#');
+        if (hash >= 0) { fragment = url.substring(hash); url = url.substring(0, hash); }
+        int q = url.indexOf('?');
+        if (q < 0) return url + fragment;
+        String base = url.substring(0, q);
+        String query = url.substring(q + 1);
+        StringBuilder sb = new StringBuilder(base).append('?');
+        String[] pairs = query.split("&", -1);
+        for (int i = 0; i < pairs.length; i++) {
+            if (i > 0) sb.append('&');
+            String pair = pairs[i];
+            int eq = pair.indexOf('=');
+            String rawKey = eq >= 0 ? pair.substring(0, eq) : pair;
+            String key = rawKey;
+            try { key = URLDecoder.decode(rawKey, "UTF-8"); } catch (Exception ignored) {}
+            if (values.containsKey(key)) {
+                sb.append(rawKey).append('=')
+                  .append(Uri.encode(values.get(key)));
+            } else {
+                sb.append(pair);
+            }
+        }
+        return sb.toString() + fragment;
+    }
+
+    // ---- Saved APIs ----
+
+    private File savedApisFile() {
+        return new File(getFilesDir(), "saved-apis.json");
+    }
+
+    private JSONArray loadSavedApis() {
+        try {
+            File f = savedApisFile();
+            if (!f.exists()) return new JSONArray();
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(f), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+            return new JSONArray(sb.toString());
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private void writeSavedApis(JSONArray arr) {
+        try (FileOutputStream out = new FileOutputStream(savedApisFile())) {
+            out.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {}
+    }
+
+    private void promptSaveApi(String method, String url,
+                               List<String[]> headers, String body) {
+        EditText nameField = testerField("", s("နာမည် ပေးပါ", "Give it a name"), false);
+        nameField.setSingleLine(true);
+        String suggested = "";
+        try {
+            Uri u = Uri.parse(url);
+            suggested = (u.getHost() == null ? "" : u.getHost())
+                    + (u.getPath() == null ? "" : u.getPath());
+        } catch (Exception ignored) {}
+        nameField.setText(suggested);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dp(20), dp(10), dp(20), dp(4));
+        wrap.addView(nameField);
+        new AlertDialog.Builder(this)
+                .setTitle(s("API သိမ်းမယ်", "Save API"))
+                .setView(wrap)
+                .setPositiveButton(s("သိမ်းမယ်", "Save"), (d, w) -> {
+                    try {
+                        String name = nameField.getText().toString().trim();
+                        if (name.isEmpty()) name = url;
+                        JSONObject entry = new JSONObject();
+                        entry.put("name", name);
+                        entry.put("method", method);
+                        entry.put("url", url);
+                        JSONArray hs = new JSONArray();
+                        for (String[] h : headers) {
+                            JSONArray pair = new JSONArray();
+                            pair.put(h[0]);
+                            pair.put(h[1]);
+                            hs.put(pair);
+                        }
+                        entry.put("headers", hs);
+                        entry.put("body", body == null ? "" : body);
+                        entry.put("time", System.currentTimeMillis());
+                        JSONArray old = loadSavedApis();
+                        JSONArray arr = new JSONArray();
+                        arr.put(entry);
+                        for (int i = 0; i < old.length() && arr.length() < 200; i++)
+                            arr.put(old.get(i));
+                        writeSavedApis(arr);
+                        Toast.makeText(this, s("သိမ်းပြီးပြီ ✅ Tools tab မှာ ကြည့်လို့ရတယ်",
+                                "Saved ✅ Find it in the Tools tab"),
+                                Toast.LENGTH_SHORT).show();
+                        renderSavedApis();
+                    } catch (Exception e) {
+                        Toast.makeText(this, s("သိမ်းလို့ မရဘူး", "Could not save"),
+                                Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(s("မသိမ်းဘူး", "Cancel"), null)
+                .show();
+    }
+
+    private void renderSavedApis() {
+        if (savedList == null) return;
+        savedList.removeAllViews();
+        JSONArray arr = loadSavedApis();
+        if (arr.length() == 0) {
+            TextView empty = new TextView(this);
+            empty.setText(s("သိမ်းထားတဲ့ API မရှိသေးဘူး\nAPI တစ်ခုကို နှိပ်ပြီး \"သိမ်းမယ်\" နှိပ်လိုက် — ဒီမှာ ပေါ်လာမယ်",
+                    "No saved APIs yet\nTap an API and press \"Save API\" — it will appear here"));
+            empty.setTextColor(MUTED);
+            empty.setTextSize(13);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(16), dp(24), dp(16), dp(24));
+            empty.setBackground(rounded(CARD, darkMode ? BORDER : 0, 20));
+            savedList.addView(empty);
+            return;
+        }
+        for (int i = 0; i < arr.length(); i++) {
+            final int index = i;
+            JSONObject e = arr.optJSONObject(i);
+            if (e == null) continue;
+            LinearLayout card = settingCard();
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.addView(settingTitle(e.optString("name", "API")));
+            TextView meta = settingSub(e.optString("method", "GET")
+                    + "  " + displayUrl(e.optString("url", "")));
+            meta.setTypeface(Typeface.MONOSPACE);
+            texts.addView(meta);
+            card.addView(texts, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            ImageView trash = icon("ic_trash", 21, RED_TXT);
+            trash.setPadding(dp(6), dp(6), dp(6), dp(6));
+            trash.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
+            trash.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle(s("ဒီ API ဖျက်မလား?", "Delete this saved API?"))
+                    .setPositiveButton(s("ဖျက်မယ်", "Delete"), (d, w) -> {
+                        JSONArray cur = loadSavedApis();
+                        JSONArray next = new JSONArray();
+                        for (int j = 0; j < cur.length(); j++)
+                            if (j != index) next.put(cur.opt(j));
+                        writeSavedApis(next);
+                        renderSavedApis();
+                    })
+                    .setNegativeButton(s("မဖျက်ဘူး", "Cancel"), null)
+                    .show());
+            card.addView(trash);
+            card.setOnClickListener(v -> {
+                List<String[]> headers = new ArrayList<>();
+                JSONArray hs = e.optJSONArray("headers");
+                if (hs != null) {
+                    for (int j = 0; j < hs.length(); j++) {
+                        JSONArray pair = hs.optJSONArray(j);
+                        if (pair != null && pair.length() >= 2)
+                            headers.add(new String[]{pair.optString(0), pair.optString(1)});
+                    }
+                }
+                openTesterSaved(e.optString("method", "GET"), e.optString("url", ""),
+                        headers, e.optString("body", ""));
+            });
+            savedList.addView(card);
+            fadeIn(card);
+        }
+    }
+
+    // ---- Export as code ----
+
+    private String escShell(String v) {
+        return v.replace("'", "'\\''");
+    }
+
+    private String escJava(String v) {
+        return v.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "\\r");
+    }
+
+    private String exportCurl(String method, String url,
+                              List<String[]> headers, String body) {
+        StringBuilder sb = new StringBuilder("curl -X ").append(method)
+                .append(" '").append(escShell(url)).append("'");
+        for (String[] h : headers)
+            sb.append(" \\\n  -H '").append(escShell(h[0] + ": " + h[1])).append("'");
+        if (body != null && !body.trim().isEmpty() && !"GET".equals(method))
+            sb.append(" \\\n  --data '").append(escShell(body)).append("'");
+        return sb.toString();
+    }
+
+    private String exportJava(String method, String url,
+                              List<String[]> headers, String body) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("import java.io.*;\nimport java.net.*;\nimport java.nio.charset.StandardCharsets;\n\n");
+        sb.append("HttpURLConnection conn = (HttpURLConnection) new URL(\"")
+          .append(escJava(url)).append("\").openConnection();\n");
+        sb.append("conn.setRequestMethod(\"").append(method).append("\");\n");
+        for (String[] h : headers)
+            sb.append("conn.setRequestProperty(\"").append(escJava(h[0]))
+              .append("\", \"").append(escJava(h[1])).append("\");\n");
+        if (body != null && !body.trim().isEmpty() && !"GET".equals(method)) {
+            sb.append("conn.setDoOutput(true);\n");
+            sb.append("String body = \"").append(escJava(body)).append("\";\n");
+            sb.append("try (OutputStream out = conn.getOutputStream()) {\n");
+            sb.append("    out.write(body.getBytes(StandardCharsets.UTF_8));\n}\n");
+        }
+        sb.append("int status = conn.getResponseCode();\n");
+        sb.append("InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();\n");
+        sb.append("String response = new String(in.readAllBytes(), StandardCharsets.UTF_8);\n");
+        sb.append("System.out.println(status);\nSystem.out.println(response);");
+        return sb.toString();
+    }
+
+    private String exportKotlin(String method, String url,
+                                List<String[]> headers, String body) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("import java.net.HttpURLConnection\nimport java.net.URL\n\n");
+        sb.append("val conn = URL(\"").append(escJava(url))
+          .append("\").openConnection() as HttpURLConnection\n");
+        sb.append("conn.requestMethod = \"").append(method).append("\"\n");
+        for (String[] h : headers)
+            sb.append("conn.setRequestProperty(\"").append(escJava(h[0]))
+              .append("\", \"").append(escJava(h[1])).append("\")\n");
+        if (body != null && !body.trim().isEmpty() && !"GET".equals(method)) {
+            sb.append("conn.doOutput = true\n");
+            sb.append("val body = \"").append(escJava(body)).append("\"\n");
+            sb.append("conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }\n");
+        }
+        sb.append("val status = conn.responseCode\n");
+        sb.append("val stream = if (status >= 400) conn.errorStream else conn.inputStream\n");
+        sb.append("val response = stream.bufferedReader().readText()\n");
+        sb.append("println(status)\nprintln(response)");
+        return sb.toString();
+    }
+
+    private String exportPython(String method, String url,
+                                List<String[]> headers, String body) {
+        StringBuilder sb = new StringBuilder("import requests\n\n");
+        sb.append("url = \"").append(escJava(url)).append("\"\n");
+        if (!headers.isEmpty()) {
+            sb.append("headers = {\n");
+            for (String[] h : headers)
+                sb.append("    \"").append(escJava(h[0])).append("\": \"")
+                  .append(escJava(h[1])).append("\",\n");
+            sb.append("}\n");
+        }
+        boolean hasBody = body != null && !body.trim().isEmpty() && !"GET".equals(method);
+        if (hasBody)
+            sb.append("data = \"").append(escJava(body)).append("\"\n");
+        sb.append("\nresponse = requests.request(\"").append(method).append("\", url");
+        if (!headers.isEmpty()) sb.append(", headers=headers");
+        if (hasBody) sb.append(", data=data");
+        sb.append(")\nprint(response.status_code)\nprint(response.text)");
+        return sb.toString();
+    }
+
+    private void showExport(String method, String url,
+                            List<String[]> headers, String body) {
+        String[] names = {"cURL", "Java", "Kotlin", "Python"};
+        new AlertDialog.Builder(this)
+                .setTitle(s("Code အဖြစ် ထုတ်မယ်", "Export as code"))
+                .setItems(names, (d, w) -> {
+                    String code;
+                    if (w == 0) code = exportCurl(method, url, headers, body);
+                    else if (w == 1) code = exportJava(method, url, headers, body);
+                    else if (w == 2) code = exportKotlin(method, url, headers, body);
+                    else code = exportPython(method, url, headers, body);
+                    showCodeDialog(names[w], code);
+                })
+                .show();
+    }
+
+    private void showCodeDialog(String title, String code) {
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundColor(PANEL);
+        sheet.setPadding(dp(18), dp(14), dp(18), dp(18));
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(TXT);
+        t.setTextSize(16);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        sheet.addView(t);
+        TextView codeTv = new TextView(this);
+        codeTv.setText(code);
+        codeTv.setTextColor(TXT);
+        codeTv.setTextSize(12);
+        codeTv.setTypeface(Typeface.MONOSPACE);
+        codeTv.setTextIsSelectable(true);
+        codeTv.setBackground(rounded(CARD, BORDER, 12));
+        codeTv.setPadding(dp(12), dp(10), dp(12), dp(10));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(codeTv);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.45));
+        sLp.setMargins(0, dp(10), 0, dp(12));
+        sheet.addView(scroll, sLp);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button copy = new Button(this);
+        copy.setText(s("ကူးမယ်", "Copy"));
+        copy.setTextColor(Color.WHITE);
+        copy.setTextSize(14);
+        copy.setTypeface(Typeface.DEFAULT_BOLD);
+        copy.setAllCaps(false);
+        copy.setBackground(gradient());
+        copy.setPadding(dp(14), dp(11), dp(14), dp(11));
+        copy.setOnClickListener(v -> copyText("code", code));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cLp.setMargins(0, 0, dp(8), 0);
+        row.addView(copy, cLp);
+        Button share = new Button(this);
+        share.setText(s("မျှဝေမယ်", "Share"));
+        share.setTextColor(GREEN_TXT);
+        share.setTextSize(14);
+        share.setTypeface(Typeface.DEFAULT_BOLD);
+        share.setAllCaps(false);
+        share.setBackground(rounded(CARD, BORDER, 10));
+        share.setPadding(dp(14), dp(11), dp(14), dp(11));
+        share.setOnClickListener(v -> shareText(code));
+        row.addView(share, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        sheet.addView(row);
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(sheet).create();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(rounded(PANEL, BORDER, 16));
+            w.setGravity(Gravity.BOTTOM);
+        }
+        dialog.show();
+    }
+
+    // ---- Response viewer (colored JSON + search) ----
+
+    private CharSequence colorizeJson(String text) {
+        SpannableString span = new SpannableString(text);
+        try {
+            Pattern p = Pattern.compile(
+                    "\"(?:\\\\.|[^\"\\\\])*\"(\\s*:)?|-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?|\\btrue\\b|\\bfalse\\b|\\bnull\\b");
+            Matcher m = p.matcher(text);
+            while (m.find()) {
+                String tok = m.group();
+                int color;
+                if (tok.startsWith("\""))
+                    color = m.group(1) != null ? BLUE_TXT : GREEN_TXT;
+                else if (tok.equals("true") || tok.equals("false") || tok.equals("null"))
+                    color = RED_TXT;
+                else color = WARN;
+                span.setSpan(new ForegroundColorSpan(color), m.start(), m.end(),
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        } catch (Exception ignored) {}
+        return span;
+    }
+
+    private void addResponseViewer(LinearLayout parent, String shown) {
+        TextView h = new TextView(this);
+        h.setText("Response");
+        h.setTextColor(MUTED);
+        h.setTextSize(11);
+        h.setTypeface(Typeface.DEFAULT_BOLD);
+        h.setPadding(0, dp(12), 0, dp(4));
+        parent.addView(h);
+
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        EditText searchField = testerField("",
+                s("Response ထဲ ရှာမယ်", "Search in response"), false);
+        searchField.setSingleLine(true);
+        searchRow.addView(searchField, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button find = new Button(this);
+        find.setText(s("ရှာ", "Find"));
+        find.setTextColor(GREEN_TXT);
+        find.setTextSize(13);
+        find.setTypeface(Typeface.DEFAULT_BOLD);
+        find.setAllCaps(false);
+        find.setBackground(rounded(CARD, BORDER, 10));
+        find.setPadding(dp(14), dp(9), dp(14), dp(9));
+        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fLp.setMargins(dp(8), 0, 0, 0);
+        searchRow.addView(find, fLp);
+        parent.addView(searchRow);
+        TextView matchCount = settingSub("");
+        parent.addView(matchCount);
+
+        String masked = maskSecretsPref ? ApiExplainer.maskSecrets(shown) : shown;
+        TextView body = new TextView(this);
+        body.setText(colorizeJson(masked));
+        body.setTextColor(TXT);
+        body.setTextSize(12);
+        body.setTypeface(Typeface.MONOSPACE);
+        body.setTextIsSelectable(true);
+        body.setPadding(0, dp(6), 0, 0);
+        parent.addView(body);
+
+        find.setOnClickListener(v -> {
+            String q = searchField.getText().toString();
+            if (q.isEmpty()) {
+                body.setText(colorizeJson(masked));
+                matchCount.setText("");
+                return;
+            }
+            SpannableString span = new SpannableString(colorizeJson(masked));
+            String lower = masked.toLowerCase(Locale.US);
+            String needle = q.toLowerCase(Locale.US);
+            int count = 0;
+            int idx = 0;
+            int hl = darkMode ? Color.parseColor("#9e6a03")
+                    : Color.parseColor("#fff3b0");
+            while (true) {
+                int found = lower.indexOf(needle, idx);
+                if (found < 0) break;
+                span.setSpan(new BackgroundColorSpan(hl), found,
+                        found + needle.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                count++;
+                idx = found + Math.max(1, needle.length());
+            }
+            body.setText(span);
+            matchCount.setText(count == 0
+                    ? s("မတွေ့ဘူး", "No matches")
+                    : count + s(" ခု တွေ့တယ်", " match(es) found"));
+        });
+    }
+
+    // ---- Dev Tools screen ----
+
+    private interface ToolFn {
+        String apply(String in1, String in2, int action) throws Exception;
+    }
+
+    private ScrollView buildToolsScreen() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(18), dp(16), dp(24));
+        TextView title = new TextView(this);
+        title.setText("Tools");
+        title.setTextColor(TXT);
+        title.setTextSize(20);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(title);
+        TextView sub = new TextView(this);
+        sub.setText(s("သိမ်းထားတဲ့ API တွေနဲ့ developer tool တွေ",
+                "Saved APIs and developer tools"));
+        sub.setTextColor(MUTED);
+        sub.setTextSize(12.5f);
+        sub.setPadding(0, dp(4), 0, dp(8));
+        col.addView(sub);
+
+        col.addView(sectionHeader(s("သိမ်းထားတဲ့ API များ", "Saved APIs")));
+        savedList = new LinearLayout(this);
+        savedList.setOrientation(LinearLayout.VERTICAL);
+        col.addView(savedList);
+
+        col.addView(sectionHeader("Dev Tools"));
+        LinearLayout tools = groupCard();
+        tools.addView(toolRow("ic_flask", "JSON Formatter",
+                s("JSON ကို လှလှစီပြီး မှန်မမှန် စစ်မယ်",
+                        "Pretty-print and validate JSON"),
+                () -> showToolDialog("JSON Formatter",
+                        s("JSON ထည့်ပါ", "Paste JSON"), null,
+                        new String[]{s("လှလှစီမယ်", "Pretty"),
+                                s("တစ်ကြောင်းတည်း", "Minify"),
+                                s("စစ်မယ်", "Validate")},
+                        (in1, in2, action) -> {
+                            String t = in1.trim();
+                            Object parsed;
+                            if (t.startsWith("{")) parsed = new JSONObject(t);
+                            else if (t.startsWith("[")) parsed = new JSONArray(t);
+                            else throw new Exception(s(
+                                    "JSON က { ဒါမှမဟုတ် [ နဲ့ စရမယ်",
+                                    "JSON must start with { or ["));
+                            if (action == 1) return parsed.toString();
+                            if (action == 2) return s("✅ JSON မှန်တယ်", "✅ Valid JSON")
+                                    + "\n\n" + (parsed instanceof JSONObject
+                                        ? ((JSONObject) parsed).toString(2)
+                                        : ((JSONArray) parsed).toString(2));
+                            return parsed instanceof JSONObject
+                                    ? ((JSONObject) parsed).toString(2)
+                                    : ((JSONArray) parsed).toString(2);
+                        })));
+        tools.addView(divider());
+        tools.addView(toolRow("ic_key", "Base64",
+                s("စာသားကို code ပြောင်း / ပြန်ဖော်", "Encode / decode text"),
+                () -> showToolDialog("Base64",
+                        s("စာသား ထည့်ပါ", "Type or paste text"), null,
+                        new String[]{"Encode", "Decode"},
+                        (in1, in2, action) -> action == 0
+                                ? Base64.encodeToString(
+                                    in1.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP)
+                                : new String(Base64.decode(in1.trim(), Base64.DEFAULT),
+                                    StandardCharsets.UTF_8))));
+        tools.addView(divider());
+        tools.addView(toolRow("ic_shield", "JWT Decoder",
+                s("Token ထဲမှာ ဘာပါလဲ ဖတ်မယ်", "Read what is inside a token"),
+                () -> showToolDialog("JWT Decoder",
+                        s("JWT token ထည့်ပါ", "Paste a JWT token"), null,
+                        new String[]{s("ဖတ်မယ်", "Decode")},
+                        (in1, in2, action) -> decodeJwt(in1.trim()))));
+        tools.addView(divider());
+        tools.addView(toolRow("ic_lock", "Hash",
+                "MD5 / SHA-1 / SHA-256",
+                () -> showToolDialog("Hash",
+                        s("စာသား ထည့်ပါ", "Type or paste text"), null,
+                        new String[]{s("ထုတ်မယ်", "Hash it")},
+                        (in1, in2, action) -> "MD5\n" + hashHex("MD5", in1)
+                                + "\n\nSHA-1\n" + hashHex("SHA-1", in1)
+                                + "\n\nSHA-256\n" + hashHex("SHA-256", in1))));
+        tools.addView(divider());
+        tools.addView(toolRow("ic_search", "Regex Tester",
+                s("Pattern နဲ့ စာသား တိုက်စစ်မယ်", "Test a pattern against text"),
+                () -> showToolDialog("Regex Tester",
+                        s("Pattern (ဥပမာ \\d+)", "Pattern (e.g. \\d+)"),
+                        s("စမ်းမယ့် စာသား", "Test text"),
+                        new String[]{s("ရှာမယ်", "Find matches")},
+                        (in1, in2, action) -> {
+                            Matcher m = Pattern.compile(in1).matcher(in2);
+                            StringBuilder sb = new StringBuilder();
+                            int count = 0;
+                            while (m.find()) {
+                                count++;
+                                sb.append(count).append(". \"").append(m.group())
+                                  .append("\"  (").append(m.start())
+                                  .append("–").append(m.end()).append(")\n");
+                                if (count >= 200) break;
+                            }
+                            if (count == 0)
+                                return s("မတွေ့ဘူး", "No matches");
+                            return count + s(" ခု တွေ့တယ်\n\n", " match(es)\n\n")
+                                    + sb.toString().trim();
+                        })));
+        tools.addView(divider());
+        tools.addView(toolRow("ic_globe", "URL Encode / Decode",
+                s("URL စာသားပြောင်း", "Encode / decode URL text"),
+                () -> showToolDialog("URL Encode / Decode",
+                        s("စာသား ထည့်ပါ", "Type or paste text"), null,
+                        new String[]{"Encode", "Decode"},
+                        (in1, in2, action) -> action == 0
+                                ? URLEncoder.encode(in1, "UTF-8")
+                                : URLDecoder.decode(in1, "UTF-8"))));
+        tools.addView(divider());
+        tools.addView(toolRow("ic_clock", "Timestamp Converter",
+                s("Epoch နဲ့ ရက်စွဲ အပြန်အလှန် ပြောင်းမယ်",
+                        "Convert epoch time and dates"),
+                () -> showToolDialog("Timestamp Converter",
+                        s("Epoch (စက္ကန့်/ms) ဒါမှမဟုတ် 2027-01-02 11:40:00",
+                                "Epoch (s/ms) or 2027-01-02 11:40:00"), null,
+                        new String[]{s("Epoch → ရက်စွဲ", "Epoch → Date"),
+                                s("ရက်စွဲ → Epoch", "Date → Epoch"),
+                                s("အခုအချိန်", "Now")},
+                        (in1, in2, action) -> convertTimestamp(in1.trim(), action))));
+        col.addView(tools);
+        scroll.addView(col);
+        return scroll;
+    }
+
+    private LinearLayout toolRow(String iconName, String title, String sub,
+                                 Runnable open) {
+        LinearLayout row = settingRow(iconName, title, sub, icon("ic_chevron", 18, MUTED));
+        row.setOnClickListener(v -> open.run());
+        return row;
+    }
+
+    private void showToolDialog(String title, String hint1, String hint2,
+                                String[] actions, ToolFn fn) {
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundColor(PANEL);
+        sheet.setPadding(dp(18), dp(14), dp(18), dp(18));
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(TXT);
+        t.setTextSize(16);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        sheet.addView(t);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, dp(10), 0, 0);
+        EditText input1 = testerField("", hint1, true);
+        input1.setMinLines(3);
+        input1.setGravity(Gravity.TOP);
+        content.addView(input1, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        EditText input2 = null;
+        if (hint2 != null) {
+            input2 = testerField("", hint2, true);
+            input2.setMinLines(3);
+            input2.setGravity(Gravity.TOP);
+            LinearLayout.LayoutParams i2Lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            i2Lp.setMargins(0, dp(10), 0, 0);
+            content.addView(input2, i2Lp);
+        }
+        final EditText fInput2 = input2;
+
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionRow.setPadding(0, dp(12), 0, 0);
+        TextView output = new TextView(this);
+        output.setTextColor(TXT);
+        output.setTextSize(12.5f);
+        output.setTypeface(Typeface.MONOSPACE);
+        output.setTextIsSelectable(true);
+        output.setBackground(rounded(CARD, BORDER, 12));
+        output.setPadding(dp(12), dp(10), dp(12), dp(10));
+        output.setText(s("ရလဒ် ဒီမှာ ပေါ်မယ်", "Result will appear here"));
+        output.setTextColor(MUTED);
+
+        for (int i = 0; i < actions.length; i++) {
+            final int idx = i;
+            Button b = new Button(this);
+            b.setText(actions[i]);
+            b.setTextColor(Color.WHITE);
+            b.setTextSize(13);
+            b.setTypeface(Typeface.DEFAULT_BOLD);
+            b.setAllCaps(false);
+            b.setBackground(gradient());
+            b.setPadding(dp(10), dp(10), dp(10), dp(10));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) bLp.setMargins(dp(8), 0, 0, 0);
+            b.setOnClickListener(v -> {
+                try {
+                    String out = fn.apply(input1.getText().toString(),
+                            fInput2 == null ? "" : fInput2.getText().toString(), idx);
+                    output.setTextColor(TXT);
+                    output.setText(out);
+                } catch (Exception e) {
+                    output.setTextColor(RED_TXT);
+                    output.setText("⚠️ " + (e.getMessage() == null
+                            ? e.toString() : e.getMessage()));
+                }
+            });
+            actionRow.addView(b, bLp);
+        }
+        content.addView(actionRow);
+
+        TextView outHead = settingSub(s("ရလဒ်", "Result"));
+        outHead.setPadding(0, dp(12), 0, dp(6));
+        content.addView(outHead);
+        content.addView(output, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Button copy = new Button(this);
+        copy.setText(s("ရလဒ် ကူးမယ်", "Copy result"));
+        copy.setTextColor(GREEN_TXT);
+        copy.setTextSize(13.5f);
+        copy.setTypeface(Typeface.DEFAULT_BOLD);
+        copy.setAllCaps(false);
+        copy.setBackground(rounded(CARD, BORDER, 10));
+        copy.setPadding(dp(14), dp(11), dp(14), dp(11));
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        copyLp.setMargins(0, dp(12), 0, 0);
+        copy.setOnClickListener(v -> copyText("result", output.getText().toString()));
+        content.addView(copy, copyLp);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        sheet.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.62)));
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(sheet).create();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(rounded(PANEL, BORDER, 16));
+            w.setGravity(Gravity.BOTTOM);
+        }
+        dialog.show();
+    }
+
+    private String decodeJwt(String token) throws Exception {
+        String[] parts = token.split("\\.");
+        if (parts.length < 2)
+            throw new Exception(s("JWT ပုံစံ မမှန်ဘူး (အပိုင်း ၃ ပိုင်း ရှိရမယ်)",
+                    "Not a JWT (it should have 3 parts)"));
+        String header = new String(Base64.decode(parts[0],
+                Base64.URL_SAFE | Base64.NO_WRAP), StandardCharsets.UTF_8);
+        String payload = new String(Base64.decode(parts[1],
+                Base64.URL_SAFE | Base64.NO_WRAP), StandardCharsets.UTF_8);
+        StringBuilder sb = new StringBuilder();
+        sb.append("Header\n").append(prettyJson(header));
+        sb.append("\n\nPayload\n").append(prettyJson(payload));
+        try {
+            JSONObject o = new JSONObject(payload);
+            SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+            if (o.has("iat"))
+                sb.append("\n\n").append(s("ထုတ်ပေးချိန် (iat): ", "Issued at (iat): "))
+                  .append(fmt.format(new Date(o.getLong("iat") * 1000L)));
+            if (o.has("exp")) {
+                long exp = o.getLong("exp") * 1000L;
+                sb.append("\n").append(s("သက်တမ်းကုန်ချိန် (exp): ", "Expires (exp): "))
+                  .append(fmt.format(new Date(exp)))
+                  .append(exp < System.currentTimeMillis()
+                          ? s("  ⚠️ ကုန်ပြီးသား", "  ⚠️ already expired")
+                          : s("  ✅ သက်တမ်း ရှိသေးတယ်", "  ✅ still valid"));
+            }
+        } catch (Exception ignored) {}
+        sb.append("\n\n").append(s(
+                "(Signature ကို ဒီ tool က မစစ်ပေးဘူး — ဖတ်ပြတာပဲ)",
+                "(This tool only reads the token — it does not verify the signature)"));
+        return sb.toString();
+    }
+
+    private String hashHex(String algo, String text) throws Exception {
+        MessageDigest md = MessageDigest.getInstance(algo);
+        byte[] digest = md.digest(text.getBytes(StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder();
+        for (byte b : digest) sb.append(String.format(Locale.US, "%02x", b));
+        return sb.toString();
+    }
+
+    private String convertTimestamp(String input, int action) throws Exception {
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+        if (action == 2) {
+            long now = System.currentTimeMillis();
+            return s("အခုအချိန်: ", "Now: ") + fmt.format(new Date(now))
+                    + "\nEpoch (seconds): " + (now / 1000L)
+                    + "\nEpoch (milliseconds): " + now;
+        }
+        if (action == 0) {
+            long v = Long.parseLong(input.replaceAll("[^0-9-]", ""));
+            long ms = Math.abs(v) < 100_000_000_000L ? v * 1000L : v;
+            SimpleDateFormat utc = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+            utc.setTimeZone(TimeZone.getTimeZone("UTC"));
+            return s("ဒေသအချိန်: ", "Local time: ") + fmt.format(new Date(ms))
+                    + "\nUTC: " + utc.format(new Date(ms))
+                    + "\nEpoch (seconds): " + (ms / 1000L)
+                    + "\nEpoch (milliseconds): " + ms;
+        }
+        Date d = fmt.parse(input);
+        if (d == null) throw new Exception(s(
+                "ပုံစံက 2027-01-02 11:40:00 ဖြစ်ရမယ်",
+                "Use the format 2027-01-02 11:40:00"));
+        return "Epoch (seconds): " + (d.getTime() / 1000L)
+                + "\nEpoch (milliseconds): " + d.getTime();
     }
 
     private String prettyJson(String body) {
