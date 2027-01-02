@@ -52,7 +52,7 @@ export KEY_PASSWORD=...
 ./build.sh
 ```
 
-This produces `API-Browser-v1.5.1.apk`.
+This produces `API-Browser-v1.6.0.apk`.
 
 ## Signing
 
@@ -99,3 +99,18 @@ Developed by Hein Min Khant ([@Hein-Min-Khant](https://github.com/Hein-Min-Khant
   OTP, then confirm the code and see the token. Server URL, send/verify
   paths, phone/email and app key are editable and remembered on the device;
   the demo code returned by a demo server is filled in automatically
+
+## v1.6.0
+
+- **OTP Test expanded**: Send and Confirm each choose GET or POST; query
+  parameters in the URL/path get fillable fields; custom headers (one
+  `Name: value` per line) and a body template for POST; `{{phone}}`,
+  `{{id}}`, `{{otp}}` and `{{email}}` placeholders work in the URL,
+  headers and body. A full URL can be pasted into a path field. All of it
+  is remembered on the device
+- **AI Analyst** in the Tools tab: paste an API request, response or error
+  (or reuse the last tester/OTP response) and Gemini AI explains it in
+  simple Burmese — what it means, the status code, the likely cause and
+  the next step. Bring your own Gemini API key (free from Google AI
+  Studio); the model name is editable. Tokens, passwords and OTP codes
+  are masked with `***` before anything is sent

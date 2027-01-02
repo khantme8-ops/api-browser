@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
     private boolean darkMode = false;
     private boolean langEn = false;
     private boolean maskSecretsPref = true;
+    private String lastApiResponse = "";
 
     private String s(String mm, String en) { return langEn ? en : mm; }
 
@@ -2180,7 +2181,7 @@ public class MainActivity extends Activity {
         // ---- About / Developer ----
         col.addView(sectionHeader(s("အကြောင်း", "About")));
         LinearLayout about = groupCard();
-        about.addView(settingRow("ic_bolt", "API Browser", "v1.5.1", null));
+        about.addView(settingRow("ic_bolt", "API Browser", "v1.6.0", null));
         about.addView(divider());
         LinearLayout devRow = settingRow("ic_key",
                 s("ဖန်တီးသူ", "Developer"), "", null);
@@ -2215,7 +2216,7 @@ public class MainActivity extends Activity {
         col.addView(about);
 
         TextView footer = new TextView(this);
-        footer.setText("API Browser v1.5.1\n"
+        footer.setText("API Browser v1.6.0\n"
                 + s("ဖန်တီးသူ — ", "Developer — ") + "Hein Min Khant");
         footer.setTextColor(MUTED);
         footer.setTextSize(12);
@@ -2916,6 +2917,7 @@ public class MainActivity extends Activity {
                 final String fBody = prettyJson(respBody);
                 final String fHeaders = respHeaders;
                 runOnUiThread(() -> {
+                    lastApiResponse = fStatus + "\n" + fBody;
                     send.setEnabled(true);
                     send.setText(s("ပို့မယ်", "Send"));
                     result.setText(fStatus);
@@ -3675,6 +3677,11 @@ public class MainActivity extends Activity {
                 s("OTP ပို့ပြီး code နဲ့ confirm လုပ်တာ စမ်းမယ်",
                         "Send an OTP and confirm the code"),
                 () -> showOtpTest()));
+        tools.addView(divider());
+        tools.addView(toolRow("ic_bolt", "AI Analyst",
+                s("Gemini AI က API / error ကို မြန်မာလို ရှင်းပြမယ်",
+                        "Gemini AI explains an API / error in Burmese"),
+                () -> showAiAnalyst()));
         col.addView(tools);
         scroll.addView(col);
         return scroll;
@@ -3863,31 +3870,54 @@ public class MainActivity extends Activity {
                 + "\nEpoch (milliseconds): " + d.getTime();
     }
 
-    // ---- OTP Test (v1.5.1) ----
+    // ---- OTP Test (v1.5.1, expanded v1.6.0) ----
 
     private interface OtpCallback {
         void done(int code, String body, long ms, String error);
     }
 
-    private void otpPost(String url, String appKey, JSONObject payload,
-                         OtpCallback cb) {
+    /** Generic OTP request: GET or POST, custom headers (one "Name: value"
+     *  per line, placeholders supported), bodyText null = no body (GET). */
+    private void otpRequest(String method, String url, String appKey,
+                            String headersText, String bodyText,
+                            String id, String otp, OtpCallback cb) {
         new Thread(() -> {
             long t0 = System.currentTimeMillis();
             try {
+                String email = id != null && id.contains("@") ? id : "";
                 HttpURLConnection conn = openConn(url);
-                conn.setRequestMethod("POST");
+                conn.setRequestMethod(method);
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(20000);
-                conn.setRequestProperty("Content-Type", "application/json");
                 conn.setRequestProperty("Accept", "application/json");
                 conn.setRequestProperty("User-Agent", DESKTOP_UA);
                 if (appKey != null && !appKey.trim().isEmpty())
                     conn.setRequestProperty("x-app-key", appKey.trim());
-                byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
-                conn.setDoOutput(true);
-                conn.setFixedLengthStreamingMode(bytes.length);
-                try (java.io.OutputStream out = conn.getOutputStream()) {
-                    out.write(bytes);
+                boolean hasContentType = false;
+                if (headersText != null) {
+                    for (String line : headersText.split("\n")) {
+                        String ln = line.trim();
+                        if (ln.isEmpty()) continue;
+                        int colon = ln.indexOf(':');
+                        if (colon <= 0) continue;
+                        String name = ln.substring(0, colon).trim();
+                        String value = ApiExplainer.fillPlaceholders(
+                                ln.substring(colon + 1).trim(), id, id, otp, email);
+                        if (name.isEmpty()) continue;
+                        if (name.equalsIgnoreCase("Content-Type"))
+                            hasContentType = true;
+                        conn.setRequestProperty(name, value);
+                    }
+                }
+                if (bodyText != null && !"GET".equals(method)) {
+                    if (!hasContentType)
+                        conn.setRequestProperty("Content-Type", "application/json");
+                    byte[] bytes = bodyText.getBytes(StandardCharsets.UTF_8);
+                    conn.setDoOutput(true);
+                    conn.setFixedLengthStreamingMode(bytes.length);
+                    try (java.io.OutputStream out = conn.getOutputStream()) {
+                        out.write(bytes);
+                    }
                 }
                 int code = conn.getResponseCode();
                 InputStream in = code >= 400 ? conn.getErrorStream()
@@ -3914,6 +3944,86 @@ public class MainActivity extends Activity {
             }
         }).start();
     }
+
+    /** Build the full OTP URL: path may be a full URL or a path appended to
+     *  the base. Placeholders are URL-encoded; query field values are
+     *  written back into the query string (placeholders inside them too). */
+    private String buildOtpUrl(String base, String path, String id, String otp,
+                               List<String> queryKeys,
+                               List<EditText> queryFields) {
+        String p = path == null ? "" : path.trim();
+        String url;
+        if (p.startsWith("http://") || p.startsWith("https://")) {
+            url = p;
+        } else {
+            url = base.replaceAll("/+$", "")
+                    + (p.startsWith("/") ? p : "/" + p);
+        }
+        String email = id != null && id.contains("@") ? id : "";
+        url = ApiExplainer.fillPlaceholders(url,
+                Uri.encode(id == null ? "" : id),
+                Uri.encode(id == null ? "" : id),
+                Uri.encode(otp == null ? "" : otp),
+                Uri.encode(email));
+        Map<String, String> values = new LinkedHashMap<>();
+        for (int i = 0; i < queryKeys.size(); i++) {
+            String v = queryFields.get(i).getText().toString().trim();
+            v = ApiExplainer.fillPlaceholders(v, id, id, otp, email);
+            values.put(queryKeys.get(i), v);
+        }
+        if (values.isEmpty()) return url;
+        String fragment = "";
+        int hash = url.indexOf('#');
+        if (hash >= 0) { fragment = url.substring(hash); url = url.substring(0, hash); }
+        int q = url.indexOf('?');
+        if (q < 0) return url + fragment;
+        StringBuilder sb = new StringBuilder(url.substring(0, q)).append('?');
+        String[] pairs = url.substring(q + 1).split("&", -1);
+        for (int i = 0; i < pairs.length; i++) {
+            if (i > 0) sb.append('&');
+            String pair = pairs[i];
+            int eq = pair.indexOf('=');
+            String rawKey = eq >= 0 ? pair.substring(0, eq) : pair;
+            String key = rawKey;
+            try { key = URLDecoder.decode(rawKey, "UTF-8"); } catch (Exception ignored) {}
+            if (values.containsKey(key)) {
+                sb.append(rawKey).append('=')
+                  .append(Uri.encode(values.get(key)));
+            } else {
+                sb.append(pair);
+            }
+        }
+        return sb.toString() + fragment;
+    }
+
+    private LinearLayout otpMethodRow(String label, String prefKey,
+                                      String[] holder) {
+        holder[0] = prefs.getString(prefKey, "POST");
+        if (!"GET".equals(holder[0])) holder[0] = "POST";
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        TextView lab = settingSub(label);
+        lab.setPadding(0, dp(12), 0, dp(5));
+        wrap.addView(lab);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        String[] methods = {"GET", "POST"};
+        Button[] btns = new Button[methods.length];
+        for (int i = 0; i < methods.length; i++) {
+            final String mm = methods[i];
+            Button b = chip(mm, mm.equals(holder[0]));
+            btns[i] = b;
+            b.setOnClickListener(v -> {
+                holder[0] = mm;
+                for (int j = 0; j < methods.length; j++)
+                    styleChip(btns[j], methods[j].equals(mm));
+            });
+            row.addView(b);
+        }
+        wrap.addView(row);
+        return wrap;
+    }
+
 
     private JSONObject otpPayload(String id, String otp) throws Exception {
         JSONObject o = new JSONObject();
@@ -4015,6 +4125,119 @@ public class MainActivity extends Activity {
         });
         content.addView(eye, eyeLp);
 
+        // ---- v1.6.0 advanced OTP options ----
+        final String[] sendMethod = {"POST"};
+        final String[] verifyMethod = {"POST"};
+        content.addView(otpMethodRow(
+                s("Send OTP method", "Send OTP method"),
+                "otp_send_method", sendMethod));
+        content.addView(otpMethodRow(
+                s("Confirm OTP method", "Confirm OTP method"),
+                "otp_verify_method", verifyMethod));
+
+        TextView advNote = settingSub(s(
+                "URL / Headers / Body ထဲမှာ {{phone}} {{id}} {{otp}} {{email}} "
+                        + "လို့ ရေးထားရင် ဖြည့်ထားတဲ့ တန်ဖိုးတွေ အလိုအလျောက် "
+                        + "အစားထိုး ပေးမယ်။ Path နေရာမှာ URL အပြည့်အစုံလည်း "
+                        + "ထည့်လို့ရတယ်။",
+                "Write {{phone}} {{id}} {{otp}} {{email}} in the URL, headers "
+                        + "or body and they are replaced with your values. "
+                        + "A full URL also works in the path fields."));
+        advNote.setPadding(0, dp(10), 0, dp(2));
+        content.addView(advNote);
+
+        // Fillable query fields, rebuilt when either path changes.
+        final List<String> queryKeys = new ArrayList<>();
+        final List<EditText> queryFields = new ArrayList<>();
+        LinearLayout queryBox = new LinearLayout(this);
+        queryBox.setOrientation(LinearLayout.VERTICAL);
+        content.addView(queryBox);
+        final String[] querySig = {""};
+        Runnable rebuildQuery = () -> {
+            Map<String, String> current = new LinkedHashMap<>();
+            for (int i = 0; i < queryKeys.size(); i++)
+                current.put(queryKeys.get(i),
+                        queryFields.get(i).getText().toString());
+            Map<String, String> found = new LinkedHashMap<>();
+            for (String[] qp : parseQueryParams(sendPathField.getText().toString()))
+                if (!found.containsKey(qp[0])) found.put(qp[0], qp[1]);
+            for (String[] qp : parseQueryParams(verifyPathField.getText().toString()))
+                if (!found.containsKey(qp[0])) found.put(qp[0], qp[1]);
+            String sig = String.join(",", found.keySet());
+            if (sig.equals(querySig[0])) return;
+            querySig[0] = sig;
+            queryBox.removeAllViews();
+            queryKeys.clear();
+            queryFields.clear();
+            if (found.isEmpty()) return;
+            TextView qHead = settingSub(s(
+                    "Query တန်ဖိုးများ — ဒီမှာ ဖြည့်ပါ ({{phone}} လို့လည်း ရတယ်)",
+                    "Query values — fill them in here ({{phone}} works too)"));
+            qHead.setPadding(0, dp(12), 0, dp(2));
+            queryBox.addView(qHead);
+            for (Map.Entry<String, String> e : found.entrySet()) {
+                LinearLayout qRow = new LinearLayout(this);
+                qRow.setOrientation(LinearLayout.HORIZONTAL);
+                qRow.setGravity(Gravity.CENTER_VERTICAL);
+                TextView qKey = new TextView(this);
+                qKey.setText(e.getKey() + " =");
+                qKey.setTextColor(GREEN_TXT);
+                qKey.setTextSize(13);
+                qKey.setTypeface(Typeface.MONOSPACE);
+                qRow.addView(qKey);
+                String initial = current.containsKey(e.getKey())
+                        ? current.get(e.getKey())
+                        : prefs.getString("otp_query_" + e.getKey(),
+                                e.getValue());
+                EditText qVal = testerField(initial,
+                        s("တန်ဖိုး ရိုက်ပါ", "type a value"), true);
+                qVal.setSingleLine(true);
+                LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                qLp.setMargins(dp(8), dp(6), 0, 0);
+                qRow.addView(qVal, qLp);
+                queryBox.addView(qRow);
+                queryKeys.add(e.getKey());
+                queryFields.add(qVal);
+            }
+        };
+        TextWatcher pathWatcher = new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) { rebuildQuery.run(); }
+        };
+        sendPathField.addTextChangedListener(pathWatcher);
+        verifyPathField.addTextChangedListener(pathWatcher);
+        rebuildQuery.run();
+
+        TextView headersLab = settingSub(s(
+                "Headers အပို — တစ်ကြောင်းမှာ တစ်ခု (Name: value)",
+                "Extra headers — one per line (Name: value)"));
+        headersLab.setPadding(0, dp(12), 0, dp(5));
+        content.addView(headersLab);
+        EditText headersField = testerField(
+                prefs.getString("otp_headers", ""),
+                "X-Example: value", true);
+        headersField.setMinLines(2);
+        headersField.setGravity(Gravity.TOP);
+        content.addView(headersField, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView bodyLab = settingSub(s(
+                "Body ပုံစံ (POST အတွက်) — အလွတ်ထားရင် ပုံမှန် JSON ပို့မယ်",
+                "Body template (POST) — leave empty for the default JSON"));
+        bodyLab.setPadding(0, dp(12), 0, dp(5));
+        content.addView(bodyLab);
+        EditText bodyTemplateField = testerField(
+                prefs.getString("otp_body_template", ""),
+                "{\"phone\": \"{{phone}}\", \"otp\": \"{{otp}}\"}", true);
+        bodyTemplateField.setMinLines(3);
+        bodyTemplateField.setGravity(Gravity.TOP);
+        content.addView(bodyTemplateField, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
         TextView status = new TextView(this);
         status.setTextColor(MUTED);
         status.setTextSize(13);
@@ -4065,13 +4288,23 @@ public class MainActivity extends Activity {
         copyBtn.setOnClickListener(v -> copyText("otp-response", output.getText().toString()));
         content.addView(copyBtn, copyLp);
 
-        Runnable savePrefs = () -> prefs.edit()
-                .putString("otp_base", baseField.getText().toString().trim())
-                .putString("otp_send_path", sendPathField.getText().toString().trim())
-                .putString("otp_verify_path", verifyPathField.getText().toString().trim())
-                .putString("otp_id", idField.getText().toString().trim())
-                .putString("otp_key", keyField.getText().toString().trim())
-                .apply();
+        Runnable savePrefs = () -> {
+            SharedPreferences.Editor ed = prefs.edit()
+                    .putString("otp_base", baseField.getText().toString().trim())
+                    .putString("otp_send_path", sendPathField.getText().toString().trim())
+                    .putString("otp_verify_path", verifyPathField.getText().toString().trim())
+                    .putString("otp_id", idField.getText().toString().trim())
+                    .putString("otp_key", keyField.getText().toString().trim())
+                    .putString("otp_send_method", sendMethod[0])
+                    .putString("otp_verify_method", verifyMethod[0])
+                    .putString("otp_headers", headersField.getText().toString())
+                    .putString("otp_body_template",
+                            bodyTemplateField.getText().toString());
+            for (int i = 0; i < queryKeys.size(); i++)
+                ed.putString("otp_query_" + queryKeys.get(i),
+                        queryFields.get(i).getText().toString().trim());
+            ed.apply();
+        };
 
         sendBtn.setOnClickListener(v -> {
             String base = baseField.getText().toString().trim();
@@ -4090,8 +4323,7 @@ public class MainActivity extends Activity {
                 return;
             }
             savePrefs.run();
-            String url = base.replaceAll("/+$", "")
-                    + (path.startsWith("/") ? path : "/" + path);
+            String url = buildOtpUrl(base, path, id, "", queryKeys, queryFields);
             sendBtn.setEnabled(false);
             confirmBtn.setEnabled(false);
             sendBtn.setText(s("ပို့နေတယ်… ⏳", "Sending… ⏳"));
@@ -4099,7 +4331,13 @@ public class MainActivity extends Activity {
             status.setText(s("Server ကို OTP တောင်းနေတယ်…",
                     "Asking the server for an OTP…"));
             try {
-                otpPost(url, keyField.getText().toString(), otpPayload(id, null),
+                String template = bodyTemplateField.getText().toString().trim();
+                String reqBody = "GET".equals(sendMethod[0]) ? null
+                        : template.isEmpty() ? otpPayload(id, null).toString()
+                        : ApiExplainer.fillPlaceholders(template, id, id, "",
+                                id.contains("@") ? id : "");
+                otpRequest(sendMethod[0], url, keyField.getText().toString(),
+                        headersField.getText().toString(), reqBody, id, "",
                         (code, body, ms, error) -> {
                             sendBtn.setEnabled(true);
                             confirmBtn.setEnabled(true);
@@ -4113,6 +4351,8 @@ public class MainActivity extends Activity {
                                         "Check your internet and the server URL"));
                                 return;
                             }
+                            lastApiResponse = "Status " + code + "\n"
+                                    + prettyJson(body);
                             output.setTextColor(TXT);
                             output.setText(colorizeJson(prettyJson(body)));
                             String demo = "";
@@ -4166,8 +4406,7 @@ public class MainActivity extends Activity {
                 return;
             }
             savePrefs.run();
-            String url = base.replaceAll("/+$", "")
-                    + (path.startsWith("/") ? path : "/" + path);
+            String url = buildOtpUrl(base, path, id, code, queryKeys, queryFields);
             sendBtn.setEnabled(false);
             confirmBtn.setEnabled(false);
             confirmBtn.setText(s("စစ်နေတယ်… ⏳", "Verifying… ⏳"));
@@ -4175,7 +4414,13 @@ public class MainActivity extends Activity {
             status.setText(s("Code မှန်မမှန် server ကို စစ်ခိုင်းနေတယ်…",
                     "Asking the server to verify the code…"));
             try {
-                otpPost(url, keyField.getText().toString(), otpPayload(id, code),
+                String template = bodyTemplateField.getText().toString().trim();
+                String reqBody = "GET".equals(verifyMethod[0]) ? null
+                        : template.isEmpty() ? otpPayload(id, code).toString()
+                        : ApiExplainer.fillPlaceholders(template, id, id, code,
+                                id.contains("@") ? id : "");
+                otpRequest(verifyMethod[0], url, keyField.getText().toString(),
+                        headersField.getText().toString(), reqBody, id, code,
                         (respCode, body, ms, error) -> {
                             sendBtn.setEnabled(true);
                             confirmBtn.setEnabled(true);
@@ -4187,6 +4432,8 @@ public class MainActivity extends Activity {
                                         "⚠️ Could not verify — ") + error);
                                 return;
                             }
+                            lastApiResponse = "Status " + respCode + "\n"
+                                    + prettyJson(body);
                             output.setTextColor(TXT);
                             output.setText(colorizeJson(prettyJson(body)));
                             boolean ok = respCode >= 200 && respCode < 300;
@@ -4240,6 +4487,340 @@ public class MainActivity extends Activity {
             w.setGravity(Gravity.BOTTOM);
         }
         dialog.show();
+    }
+
+    // ---- AI Analyst (v1.6.0) — user's own Gemini API key ----
+
+    private void showAiAnalyst() {
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundColor(PANEL);
+        sheet.setPadding(dp(18), dp(14), dp(18), dp(18));
+        TextView t = new TextView(this);
+        t.setText("AI Analyst");
+        t.setTextColor(TXT);
+        t.setTextSize(16);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        sheet.addView(t);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, dp(6), 0, 0);
+        content.addView(settingSub(s(
+                "API request / response / error ကို ထည့်လိုက်ရင် Gemini AI က "
+                        + "မြန်မာလို ရှင်းပြပေးမယ်။ ကိုယ့် Gemini API key ကိုယ်တိုင် "
+                        + "ထည့်ရမယ် (Google AI Studio မှာ အခမဲ့ ရတယ်)။ "
+                        + "မပို့ခင် token / password / OTP code တွေကို *** နဲ့ "
+                        + "အလိုအလျောက် ဖုံးပေးထားတယ်။",
+                "Paste an API request / response / error and Gemini AI explains "
+                        + "it in Burmese. Enter your own Gemini API key (free from "
+                        + "Google AI Studio). Tokens, passwords and OTP codes are "
+                        + "masked with *** before anything is sent.")));
+
+        EditText keyField = testerField(prefs.getString("ai_gemini_key", ""),
+                s("Gemini API key — ကိုယ့်ဟာကို ထည့်ပါ",
+                        "Gemini API key — paste your own"), true);
+        keyField.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText modelField = testerField(
+                prefs.getString("ai_model", "gemini-2.5-flash"),
+                s("Model (ဥပမာ gemini-2.5-flash)", "Model (e.g. gemini-2.5-flash)"),
+                true);
+        EditText inputField = testerField("",
+                s("API request / response / error ဒီမှာ ထည့်ပါ",
+                        "Paste the API request / response / error here"), true);
+        inputField.setMinLines(5);
+        inputField.setGravity(Gravity.TOP);
+        EditText questionField = testerField(
+                s("ဒီ API က ဘာလုပ်တာလဲ ရှင်းပြပါ",
+                        "Explain what this API does"),
+                s("မေးချင်တာ ရေးပါ", "Your question"), false);
+        questionField.setMinLines(2);
+        questionField.setGravity(Gravity.TOP);
+
+        String[][] aiFields = {
+                {s("Gemini API key", "Gemini API key")},
+                {"Model"},
+                {s("ခွဲခြမ်းစိတ်ဖြာမယ့် စာသား", "Text to analyze")},
+                {s("မေးခွန်း", "Question")}};
+        EditText[] aiEdits = {keyField, modelField, inputField, questionField};
+        for (int i = 0; i < aiEdits.length; i++) {
+            TextView lab = settingSub(aiFields[i][0]);
+            lab.setPadding(0, dp(10), 0, dp(5));
+            content.addView(lab);
+            content.addView(aiEdits[i], new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (i == 0) {
+                final boolean[] shown = {false};
+                Button eye = otpButton(s("API key ပြမယ်", "Show API key"), false);
+                LinearLayout.LayoutParams eyeLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                eyeLp.setMargins(0, dp(8), 0, 0);
+                eye.setOnClickListener(v -> {
+                    shown[0] = !shown[0];
+                    keyField.setInputType(InputType.TYPE_CLASS_TEXT | (shown[0]
+                            ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                            : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                    eye.setText(shown[0]
+                            ? s("API key ဖုံးမယ်", "Hide API key")
+                            : s("API key ပြမယ်", "Show API key"));
+                });
+                content.addView(eye, eyeLp);
+            }
+            if (i == 2 && !lastApiResponse.isEmpty()) {
+                Button lastBtn = otpButton(
+                        s("နောက်ဆုံး response ထည့်မယ်", "Use last response"), false);
+                LinearLayout.LayoutParams lastLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                lastLp.setMargins(0, dp(8), 0, 0);
+                lastBtn.setOnClickListener(v -> inputField.setText(lastApiResponse));
+                content.addView(lastBtn, lastLp);
+            }
+        }
+
+        // Quick questions
+        LinearLayout qRow = new LinearLayout(this);
+        qRow.setOrientation(LinearLayout.VERTICAL);
+        qRow.setPadding(0, dp(10), 0, 0);
+        String[] quick = {
+                s("ဒီ API က ဘာလုပ်တာလဲ ရှင်းပြပါ", "Explain what this API does"),
+                s("ဒီ error ဘာလို့ ဖြစ်တာလဲ", "Why did this error happen?"),
+                s("နောက်တစ်ဆင့် ဘာလုပ်ရမလဲ", "What should I do next?")};
+        for (String q : quick) {
+            Button b = otpButton(q, false);
+            LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            qLp.setMargins(0, dp(6), 0, 0);
+            b.setOnClickListener(v -> questionField.setText(q));
+            qRow.addView(b, qLp);
+        }
+        content.addView(qRow);
+
+        TextView status = new TextView(this);
+        status.setTextColor(MUTED);
+        status.setTextSize(13);
+        status.setTypeface(Typeface.DEFAULT_BOLD);
+        status.setPadding(0, dp(14), 0, dp(6));
+        status.setText(s("API key နဲ့ စာသား ထည့်ပြီး ခွဲခြမ်းစိတ်ဖြာမယ် နှိပ်ပါ",
+                "Enter your API key and text, then tap Analyze"));
+        content.addView(status);
+
+        TextView output = new TextView(this);
+        output.setTextColor(MUTED);
+        output.setTextSize(13.5f);
+        output.setTextIsSelectable(true);
+        output.setBackground(rounded(CARD, BORDER, 12));
+        output.setPadding(dp(12), dp(10), dp(12), dp(10));
+        output.setText(s("AI အဖြေ ဒီမှာ ပေါ်မယ်", "The AI answer will appear here"));
+        content.addView(output, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Button analyzeBtn = otpButton(
+                s("AI နဲ့ ခွဲခြမ်းစိတ်ဖြာမယ်", "Analyze with AI"), true);
+        LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        aLp.setMargins(0, dp(14), 0, 0);
+        content.addView(analyzeBtn, aLp);
+
+        Button copyBtn = otpButton(s("အဖြေ ကူးမယ်", "Copy answer"), false);
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        copyLp.setMargins(0, dp(10), 0, 0);
+        copyBtn.setOnClickListener(v -> copyText("ai-answer",
+                output.getText().toString()));
+        content.addView(copyBtn, copyLp);
+
+        analyzeBtn.setOnClickListener(v -> {
+            String key = keyField.getText().toString().trim();
+            String model = modelField.getText().toString().trim();
+            if (model.isEmpty()) model = "gemini-2.5-flash";
+            String input = inputField.getText().toString().trim();
+            String question = questionField.getText().toString().trim();
+            if (key.isEmpty()) {
+                status.setTextColor(RED_TXT);
+                status.setText(s(
+                        "⚠️ Gemini API key အရင် ထည့်ပါ — Google AI Studio "
+                                + "(aistudio.google.com) မှာ အခမဲ့ ထုတ်လို့ရတယ်",
+                        "⚠️ Enter your Gemini API key first — get one free at "
+                                + "Google AI Studio (aistudio.google.com)"));
+                return;
+            }
+            if (input.isEmpty()) {
+                status.setTextColor(RED_TXT);
+                status.setText(s("⚠️ ခွဲခြမ်းစိတ်ဖြာမယ့် စာသား အရင် ထည့်ပါ",
+                        "⚠️ Paste the text to analyze first"));
+                return;
+            }
+            prefs.edit()
+                    .putString("ai_gemini_key", key)
+                    .putString("ai_model", model)
+                    .apply();
+            String masked = ApiExplainer.maskForAi(input);
+            if (masked.length() > 12000) masked = masked.substring(0, 12000);
+            String prompt = "မင်းက စတင်လေ့လာနေတဲ့ developer တစ်ယောက်ကို "
+                    + "ကူညီတဲ့ ဆရာတစ်ယောက်ပါ။ အောက်က API request/response/error ကို "
+                    + "ရိုးရှင်းတဲ့ မြန်မာဘာသာနဲ့ ရှင်းပြပါ။ "
+                    + "၁) ဒီ API/response က ဘာအဓိပ္ပာယ်လဲ ၂) status code ပါရင် "
+                    + "အဲဒီ code ရဲ့ အဓိပ္ပာယ် ၃) error ဖြစ်နေရင် ဖြစ်နိုင်တဲ့ အကြောင်းရင်း "
+                    + "၄) နောက်တစ်ဆင့် လက်တွေ့ ဘာလုပ်ရမလဲ။ "
+                    + "စာသားထဲမှာ မပါတဲ့ field တွေကို မတီထွင်ပါနဲ့။ "
+                    + "အရှည်ကြီး မရေးဘဲ ရှင်းရှင်းလင်းလင်း ရေးပါ။\n\n"
+                    + "မေးခွန်း: " + (question.isEmpty()
+                            ? "ဒီ API က ဘာလုပ်တာလဲ ရှင်းပြပါ" : question)
+                    + "\n\n--- API စာသား ---\n" + masked;
+            analyzeBtn.setEnabled(false);
+            analyzeBtn.setText(s("AI စဉ်းစားနေတယ်… ⏳", "AI is thinking… ⏳"));
+            status.setTextColor(MUTED);
+            status.setText(s("Gemini ကို မေးနေတယ်… (လျှို့ဝှက်ချက်တွေ ဖုံးထားပြီးသား)",
+                    "Asking Gemini… (secrets already masked)"));
+            final String fModel = model;
+            geminiAnalyze(key, fModel, prompt, (code, body, ms, error) -> {
+                analyzeBtn.setEnabled(true);
+                analyzeBtn.setText(s("AI နဲ့ ခွဲခြမ်းစိတ်ဖြာမယ်", "Analyze with AI"));
+                if (error != null) {
+                    status.setTextColor(RED_TXT);
+                    status.setText(s("⚠️ Gemini ကို ဆက်သွယ်လို့ မရဘူး — ",
+                            "⚠️ Could not reach Gemini — ") + error
+                            + s("\nInternet ရှိရဲ့လား စစ်ကြည့်ပါ",
+                                    "\nCheck your internet connection"));
+                    return;
+                }
+                if (code >= 200 && code < 300) {
+                    String answer = "";
+                    try {
+                        JSONArray cands = new JSONObject(body)
+                                .optJSONArray("candidates");
+                        if (cands != null && cands.length() > 0) {
+                            JSONArray parts = cands.getJSONObject(0)
+                                    .optJSONObject("content")
+                                    .optJSONArray("parts");
+                            if (parts != null) {
+                                StringBuilder sb = new StringBuilder();
+                                for (int i = 0; i < parts.length(); i++)
+                                    sb.append(parts.getJSONObject(i)
+                                            .optString("text", ""));
+                                answer = sb.toString().trim();
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                    if (answer.isEmpty()) {
+                        status.setTextColor(RED_TXT);
+                        status.setText(s("⚠️ AI က အဖြေ မပေးဘူး — စာသားကို "
+                                        + "ပြောင်းပြီး ပြန်စမ်းကြည့်ပါ",
+                                "⚠️ The AI returned no answer — try different text"));
+                        output.setTextColor(MUTED);
+                        output.setText(prettyJson(body));
+                    } else {
+                        status.setTextColor(GREEN_TXT);
+                        status.setText(s("✅ AI ရှင်းပြပြီးပြီ (" + ms + "ms)",
+                                "✅ AI analysis done (" + ms + "ms)"));
+                        output.setTextColor(TXT);
+                        output.setText(answer);
+                    }
+                    return;
+                }
+                String detail = "";
+                try {
+                    detail = new JSONObject(body).optJSONObject("error")
+                            .optString("message", "");
+                } catch (Exception ignored) {}
+                status.setTextColor(RED_TXT);
+                if (code == 400 || code == 401 || code == 403) {
+                    status.setText(s("⚠️ API key မှားနေတယ် ဒါမှမဟုတ် model နာမည် "
+                                    + "မှားနေတယ် (Status " + code + ") — key ကို "
+                                    + "Google AI Studio ကနေ ပြန်ကူးပြီး စစ်ကြည့်ပါ",
+                            "⚠️ API key or model name looks wrong (Status " + code
+                                    + ") — re-copy the key from Google AI Studio"));
+                } else if (code == 429) {
+                    status.setText(s("⚠️ အခမဲ့ quota ကုန်သွားပြီ (Status 429) — "
+                                    + "ခဏစောင့်ပြီး ပြန်စမ်းပါ",
+                            "⚠️ Free quota used up (Status 429) — wait a bit "
+                                    + "and try again"));
+                } else {
+                    status.setText(s("⚠️ Gemini error (Status " + code + ")",
+                            "⚠️ Gemini error (Status " + code + ")"));
+                }
+                output.setTextColor(MUTED);
+                output.setText(detail.isEmpty() ? prettyJson(body) : detail);
+            });
+        });
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        sheet.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.78)));
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(sheet).create();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(rounded(PANEL, BORDER, 16));
+            w.setGravity(Gravity.BOTTOM);
+        }
+        dialog.show();
+    }
+
+    private void geminiAnalyze(String apiKey, String model, String prompt,
+                               OtpCallback cb) {
+        new Thread(() -> {
+            long t0 = System.currentTimeMillis();
+            try {
+                String url = "https://generativelanguage.googleapis.com/v1beta/models/"
+                        + Uri.encode(model) + ":generateContent";
+                JSONObject part = new JSONObject();
+                part.put("text", prompt);
+                JSONArray parts = new JSONArray();
+                parts.put(part);
+                JSONObject contentObj = new JSONObject();
+                contentObj.put("parts", parts);
+                JSONArray contents = new JSONArray();
+                contents.put(contentObj);
+                JSONObject payload = new JSONObject();
+                payload.put("contents", contents);
+
+                HttpURLConnection conn = openConn(url);
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(60000);
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("x-goog-api-key", apiKey);
+                byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+                conn.setDoOutput(true);
+                conn.setFixedLengthStreamingMode(bytes.length);
+                try (java.io.OutputStream out = conn.getOutputStream()) {
+                    out.write(bytes);
+                }
+                int code = conn.getResponseCode();
+                InputStream in = code >= 400 ? conn.getErrorStream()
+                        : conn.getInputStream();
+                String resp = "";
+                if (in != null) {
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0 && bos.size() < 500_000)
+                        bos.write(buf, 0, n);
+                    in.close();
+                    resp = bos.toString("UTF-8");
+                }
+                conn.disconnect();
+                final int fCode = code;
+                final String fResp = resp;
+                final long fMs = System.currentTimeMillis() - t0;
+                runOnUiThread(() -> cb.done(fCode, fResp, fMs, null));
+            } catch (Exception e) {
+                final String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                final long fMs = System.currentTimeMillis() - t0;
+                runOnUiThread(() -> cb.done(0, "", fMs, msg));
+            }
+        }).start();
     }
 
     private String prettyJson(String body) {

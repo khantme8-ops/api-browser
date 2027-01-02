@@ -92,6 +92,33 @@ public final class ApiExplainer {
         return out;
     }
 
+
+    /** Stronger masking before text is sent to an AI service: everything
+     *  maskSecrets covers, plus app-key headers and OTP codes. */
+    public static String maskForAi(String text) {
+        if (text == null || text.isEmpty()) return text == null ? "" : text;
+        String out = maskSecrets(text);
+        out = out.replaceAll(
+            "(?i)\\b(x-app-key|x-goog-api-key|api[_-]?key|app[_-]?key)\\s*[:=]\\s*[^\\s\"&',}]+",
+            "$1: ***");
+        out = out.replaceAll(
+            "(?i)(\"(?:otp|otp_code|code|pin|demo_otp)\"\\s*:\\s*\"?)[0-9]{4,8}",
+            "$1***");
+        out = out.replaceAll("(?i)\\b(otp|otp_code|pin)=[0-9]{4,8}", "$1=***");
+        return out;
+    }
+
+    /** Replace {{phone}} {{id}} {{otp}} {{email}} placeholders. */
+    public static String fillPlaceholders(String text, String phone,
+                                          String id, String otp, String email) {
+        if (text == null) return "";
+        return text
+                .replace("{{phone}}", phone == null ? "" : phone)
+                .replace("{{id}}", id == null ? "" : id)
+                .replace("{{otp}}", otp == null ? "" : otp)
+                .replace("{{email}}", email == null ? "" : email);
+    }
+
     // ---------- core ----------
 
     private static String explain(String method, String rawUrl, String payload,
