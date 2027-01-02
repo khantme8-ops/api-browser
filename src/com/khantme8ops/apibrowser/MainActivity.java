@@ -10,6 +10,10 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.provider.OpenableColumns;
+import android.provider.MediaStore;
+import android.os.Build;
+import android.os.Environment;
+import android.content.ContentValues;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.widget.FrameLayout;
@@ -201,6 +205,9 @@ public class MainActivity extends Activity {
     private LinearLayout apkResults;
     private EditText apkFilter;
     private ApkAnalyzer.Result apkResult;
+    private File lastApkFile;
+    private String lastApkName = "";
+    private String lastApkLabel = "";
     private static final int PICK_APK = 42;
 
     private static final String HOOK_JS =
@@ -1167,6 +1174,9 @@ public class MainActivity extends Activity {
                         return;
                     }
                     apkResult = result;
+                    lastApkFile = tmp;
+                    lastApkName = fileName;
+                    lastApkLabel = fhLabel;
                     apkStatus.setText((appInfo == null ? "📱 " + fileName : appInfo)
                             + s("\nစာသား ", "\nChecked ") + result.stringsScanned
                             + s(" ခု စစ်ပြီးပြီ", " strings"));
@@ -1218,6 +1228,9 @@ public class MainActivity extends Activity {
                     return;
                 }
                 apkResult = result;
+                lastApkFile = tmp;
+                lastApkName = fileName;
+                lastApkLabel = fhLabel;
                 apkStatus.setText((appInfo == null ? "📱 " + fileName : appInfo)
                         + s("\nစာသား ", "\nChecked ") + result.stringsScanned
                         + s(" ခု စစ်ပြီးပြီ", " strings"));
@@ -1231,6 +1244,30 @@ public class MainActivity extends Activity {
     private void renderApkResults() {
         if (apkResult == null) return;
         apkResults.removeAllViews();
+        if (lastApkFile != null && lastApkFile.exists()) {
+            Button reportBtn = new Button(this);
+            reportBtn.setText(s("Report ထုတ်မယ် — Muse ကို ပို့ဖို့",
+                    "Export report — send to Muse"));
+            reportBtn.setTextColor(Color.WHITE);
+            reportBtn.setTextSize(14);
+            reportBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            reportBtn.setAllCaps(false);
+            reportBtn.setBackground(gradient());
+            reportBtn.setPadding(dp(20), dp(12), dp(20), dp(12));
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.setMargins(0, dp(12), 0, dp(4));
+            reportBtn.setOnClickListener(v -> exportApkReport());
+            apkResults.addView(reportBtn, rLp);
+            TextView reportSub = new TextView(this);
+            reportSub.setText(s("APK အကြီးကြီး ပို့စရာ မလိုဘူး — ဒီ report ဖိုင်သေးသေးလေးကို Muse ကို ပို့လိုက်၊ အကုန် နားလည်မယ်",
+                    "No need to send the big APK — send this small report file to Muse instead"));
+            reportSub.setTextColor(MUTED);
+            reportSub.setTextSize(12);
+            reportSub.setPadding(dp(2), dp(4), dp(2), dp(4));
+            apkResults.addView(reportSub);
+        }
         String q = apkFilter.getText().toString().trim().toLowerCase(Locale.US);
         addSection(s("တွေ့တဲ့ API လိပ်စာများ (", "API addresses found (")
                 + apkResult.endpoints.size() + s(" ခု)", ")"),
@@ -1255,6 +1292,85 @@ public class MainActivity extends Activity {
             none.setTextSize(13);
             none.setPadding(dp(2), dp(12), dp(2), dp(12));
             apkResults.addView(none);
+        }
+    }
+
+    private void exportApkReport() {
+        if (apkResult == null || lastApkFile == null) return;
+        final File apk = lastApkFile;
+        final ApkAnalyzer.Result result = apkResult;
+        Toast.makeText(this, s("Report ထုတ်နေတယ်…", "Building report…"),
+                Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                ApkReport.Info info = new ApkReport.Info();
+                info.label = lastApkLabel;
+                info.fileName = lastApkName;
+                String md = ApkReport.generate(apk, result, info);
+                String name = ApkReport.fileNameFor(
+                        lastApkLabel.isEmpty() ? lastApkName : lastApkLabel);
+                saveAndShareReport(name, md);
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        s("⚠️ Report ထုတ်လို့ မရဘူး", "⚠️ Could not build the report"),
+                        Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void saveAndShareReport(String name, String md) {
+        try {
+            byte[] bytes = md.getBytes(StandardCharsets.UTF_8);
+            // 1) Save to Downloads (visible to the user)
+            boolean savedDownloads = false;
+            if (Build.VERSION.SDK_INT >= 29) {
+                try {
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                    cv.put(MediaStore.Downloads.MIME_TYPE, "text/markdown");
+                    cv.put(MediaStore.Downloads.RELATIVE_PATH,
+                            Environment.DIRECTORY_DOWNLOADS);
+                    Uri uri = getContentResolver().insert(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    if (uri != null) {
+                        try (java.io.OutputStream out =
+                                     getContentResolver().openOutputStream(uri)) {
+                            if (out != null) { out.write(bytes); savedDownloads = true; }
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+            // 2) Cache copy for the share sheet (via ReportProvider)
+            File dir = new File(getCacheDir(), "reports");
+            if (!dir.exists()) dir.mkdirs();
+            File f = new File(dir, name);
+            try (FileOutputStream out = new FileOutputStream(f)) { out.write(bytes); }
+            Uri shareUri = Uri.parse("content://" + getPackageName()
+                    + ".report/" + Uri.encode(name));
+            final boolean saved = savedDownloads;
+            runOnUiThread(() -> {
+                Toast.makeText(this, saved
+                        ? s("Report ကို Downloads ထဲ သိမ်းပြီးပြီ: ", "Report saved to Downloads: ") + name
+                        : s("Report ထုတ်ပြီးပြီ: ", "Report ready: ") + name,
+                        Toast.LENGTH_LONG).show();
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/markdown");
+                send.putExtra(Intent.EXTRA_STREAM, shareUri);
+                send.putExtra(Intent.EXTRA_SUBJECT, name);
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    startActivity(Intent.createChooser(send,
+                            s("Report ကို Muse ကို ပို့မယ်", "Send report to Muse")));
+                } catch (Exception e) {
+                    Toast.makeText(this, s("Share လုပ်စရာ app မတွေ့ဘူး — Downloads ထဲက ဖိုင်ကို ကိုယ်တိုင် ပို့ပါ",
+                            "No share app found — send the file from Downloads"),
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        } catch (Exception e) {
+            runOnUiThread(() -> Toast.makeText(this,
+                    s("⚠️ Report သိမ်းလို့ မရဘူး", "⚠️ Could not save the report"),
+                    Toast.LENGTH_LONG).show());
         }
     }
 
@@ -2438,6 +2554,34 @@ public class MainActivity extends Activity {
         TextView meta = settingSub(entry.optString("pkg", "")
                 + (entry.optString("ver", "").isEmpty() ? "" : " • v" + entry.optString("ver", "")));
         sheet.addView(meta);
+        Button histReport = new Button(this);
+        histReport.setText(s("Report ထုတ်မယ် — Muse ကို ပို့ဖို့",
+                "Export report — send to Muse"));
+        histReport.setTextColor(Color.WHITE);
+        histReport.setTextSize(13.5f);
+        histReport.setTypeface(Typeface.DEFAULT_BOLD);
+        histReport.setAllCaps(false);
+        histReport.setBackground(gradient());
+        histReport.setPadding(dp(18), dp(11), dp(18), dp(11));
+        LinearLayout.LayoutParams hrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        hrLp.setMargins(0, dp(10), 0, dp(6));
+        histReport.setOnClickListener(v -> {
+            java.util.List<String[]> eps2 = new ArrayList<>();
+            JSONArray arr2 = entry.optJSONArray("endpoints");
+            if (arr2 != null) for (int i = 0; i < arr2.length(); i++) {
+                JSONObject o = arr2.optJSONObject(i);
+                if (o != null) eps2.add(new String[]{
+                        o.optString("url", ""), o.optString("src", "")});
+            }
+            String label2 = entry.optString("label", "APK");
+            String md = ApkReport.generateFromHistory(label2,
+                    entry.optString("pkg", ""), entry.optString("ver", ""), eps2);
+            new Thread(() -> saveAndShareReport(
+                    ApkReport.fileNameFor(label2), md)).start();
+        });
+        sheet.addView(histReport, hrLp);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         JSONArray eps = entry.optJSONArray("endpoints");

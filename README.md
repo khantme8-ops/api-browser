@@ -25,6 +25,12 @@ website talks to its server: which endpoint it calls, what it sends
   archives are opened recursively, XOR/reversed/separator-obfuscated URLs
   are recovered, and each endpoint shows which file inside the APK it was
   found in
+- **Report export**: after analyzing an APK, tap **Report ထုတ်မယ်** to
+  generate a compact Markdown analysis report (manifest, permissions,
+  components, signing certificate, file structure, all endpoints grouped by
+  domain, masked possible secrets, JSON summary) saved to Downloads and
+  shareable — send that small file to an AI assistant instead of the big APK.
+  Also available from saved History records
 - Back button navigates WebView history first
 - ~17 KB APK, zero dependencies, plain Java
 

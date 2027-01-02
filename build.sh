@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 : "${KEYSTORE_PASSWORD:?KEYSTORE_PASSWORD is not set}"
 : "${KEY_PASSWORD:?KEY_PASSWORD is not set}"
 KEY_ALIAS="${KEY_ALIAS:-apibrowser}"
-VERSION="${VERSION:-1.6.1}"
+VERSION="${VERSION:-1.6.2}"
 OUT="API-Browser-v${VERSION}.apk"
 
 BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
@@ -25,7 +25,7 @@ mkdir -p build/lib
 for f in lib/*.jar.b64; do base64 -d "$f" > "build/lib/$(basename "$f" .b64)"; done
 LIBS=$(ls build/lib/*.jar | tr '\n' ':' | sed 's/:$//')
 javac -source 17 -target 17 -cp "$JAR:$LIBS" -d build/classes \
-  src/com/khantme8ops/apibrowser/MainActivity.java src/com/khantme8ops/apibrowser/ApkAnalyzer.java src/com/khantme8ops/apibrowser/ApiExplainer.java src/com/khantme8ops/apibrowser/AutoFill.java
+  src/com/khantme8ops/apibrowser/MainActivity.java src/com/khantme8ops/apibrowser/ApkAnalyzer.java src/com/khantme8ops/apibrowser/ApiExplainer.java src/com/khantme8ops/apibrowser/AutoFill.java src/com/khantme8ops/apibrowser/ApkReport.java src/com/khantme8ops/apibrowser/ReportProvider.java
 
 echo "== dex =="
 "$BT/d8" --min-api 24 --lib "$JAR" --output build/dex \
