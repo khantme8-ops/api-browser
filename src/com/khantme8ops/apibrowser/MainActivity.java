@@ -2180,7 +2180,7 @@ public class MainActivity extends Activity {
         // ---- About / Developer ----
         col.addView(sectionHeader(s("အကြောင်း", "About")));
         LinearLayout about = groupCard();
-        about.addView(settingRow("ic_bolt", "API Browser", "v1.5.0", null));
+        about.addView(settingRow("ic_bolt", "API Browser", "v1.5.1", null));
         about.addView(divider());
         LinearLayout devRow = settingRow("ic_key",
                 s("ဖန်တီးသူ", "Developer"), "", null);
@@ -2215,7 +2215,7 @@ public class MainActivity extends Activity {
         col.addView(about);
 
         TextView footer = new TextView(this);
-        footer.setText("API Browser v1.5.0\n"
+        footer.setText("API Browser v1.5.1\n"
                 + s("ဖန်တီးသူ — ", "Developer — ") + "Hein Min Khant");
         footer.setTextColor(MUTED);
         footer.setTextSize(12);
@@ -3670,6 +3670,11 @@ public class MainActivity extends Activity {
                                 s("ရက်စွဲ → Epoch", "Date → Epoch"),
                                 s("အခုအချိန်", "Now")},
                         (in1, in2, action) -> convertTimestamp(in1.trim(), action))));
+        tools.addView(divider());
+        tools.addView(toolRow("ic_bell", "OTP Test",
+                s("OTP ပို့ပြီး code နဲ့ confirm လုပ်တာ စမ်းမယ်",
+                        "Send an OTP and confirm the code"),
+                () -> showOtpTest()));
         col.addView(tools);
         scroll.addView(col);
         return scroll;
@@ -3856,6 +3861,385 @@ public class MainActivity extends Activity {
                 "Use the format 2027-01-02 11:40:00"));
         return "Epoch (seconds): " + (d.getTime() / 1000L)
                 + "\nEpoch (milliseconds): " + d.getTime();
+    }
+
+    // ---- OTP Test (v1.5.1) ----
+
+    private interface OtpCallback {
+        void done(int code, String body, long ms, String error);
+    }
+
+    private void otpPost(String url, String appKey, JSONObject payload,
+                         OtpCallback cb) {
+        new Thread(() -> {
+            long t0 = System.currentTimeMillis();
+            try {
+                HttpURLConnection conn = openConn(url);
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("User-Agent", DESKTOP_UA);
+                if (appKey != null && !appKey.trim().isEmpty())
+                    conn.setRequestProperty("x-app-key", appKey.trim());
+                byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+                conn.setDoOutput(true);
+                conn.setFixedLengthStreamingMode(bytes.length);
+                try (java.io.OutputStream out = conn.getOutputStream()) {
+                    out.write(bytes);
+                }
+                int code = conn.getResponseCode();
+                InputStream in = code >= 400 ? conn.getErrorStream()
+                        : conn.getInputStream();
+                String resp = "";
+                if (in != null) {
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0 && bos.size() < 200_000)
+                        bos.write(buf, 0, n);
+                    in.close();
+                    resp = bos.toString("UTF-8");
+                }
+                conn.disconnect();
+                final int fCode = code;
+                final String fResp = resp;
+                final long fMs = System.currentTimeMillis() - t0;
+                runOnUiThread(() -> cb.done(fCode, fResp, fMs, null));
+            } catch (Exception e) {
+                final String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                final long fMs = System.currentTimeMillis() - t0;
+                runOnUiThread(() -> cb.done(0, "", fMs, msg));
+            }
+        }).start();
+    }
+
+    private JSONObject otpPayload(String id, String otp) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("id", id);
+        if (id.contains("@")) o.put("email", id);
+        else o.put("phone", id);
+        if (otp != null) o.put("otp", otp);
+        return o;
+    }
+
+    private Button otpButton(String text, boolean primary) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextColor(primary ? Color.WHITE : GREEN_TXT);
+        b.setTextSize(14);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setAllCaps(false);
+        b.setBackground(primary ? gradient() : rounded(CARD, BORDER, 10));
+        b.setPadding(dp(14), dp(12), dp(14), dp(12));
+        return b;
+    }
+
+    private void showOtpTest() {
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundColor(PANEL);
+        sheet.setPadding(dp(18), dp(14), dp(18), dp(18));
+        TextView t = new TextView(this);
+        t.setText("OTP Test");
+        t.setTextColor(TXT);
+        t.setTextSize(16);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        sheet.addView(t);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, dp(6), 0, 0);
+        TextView explain = settingSub(s(
+                "အဆင့် ၂ ဆင့်ပါ — ① Send OTP နှိပ်ရင် server က code ပို့ပေးမယ် "
+                        + "② ရတဲ့ code ကို ဖြည့်ပြီး Confirm OTP နှိပ်ရင် "
+                        + "server က စစ်ပြီး token ပြန်ပေးမယ်။ "
+                        + "Demo server မှာတော့ code ကို response ထဲမှာပါ ပြပေးလို့ "
+                        + "အလိုအလျောက် ဖြည့်ပေးမယ်။",
+                "Two steps — ① Send OTP asks the server for a code, "
+                        + "② enter the code and Confirm OTP to verify it "
+                        + "and get a token back. The demo server returns the "
+                        + "code in its response, so it is filled in for you."));
+        content.addView(explain);
+
+        EditText baseField = testerField(
+                prefs.getString("otp_base", "https://khant-api-khantme8-6543.vercel.app"),
+                s("Server လိပ်စာ", "Server base URL"), true);
+        EditText sendPathField = testerField(
+                prefs.getString("otp_send_path", "/api/user/login_send_otp"),
+                s("Send OTP လမ်းကြောင်း", "Send OTP path"), true);
+        EditText verifyPathField = testerField(
+                prefs.getString("otp_verify_path", "/api/user/login_verify_otp"),
+                s("Confirm OTP လမ်းကြောင်း", "Confirm OTP path"), true);
+        EditText idField = testerField(prefs.getString("otp_id", ""),
+                s("ဖုန်းနံပါတ် / Email / ID", "Phone / Email / ID"), true);
+        EditText keyField = testerField(prefs.getString("otp_key", ""),
+                s("App key (x-app-key) — ကိုယ့်ဟာကို ထည့်ပါ",
+                        "App key (x-app-key) — paste your own"), true);
+        keyField.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText codeField = testerField("",
+                s("OTP code (၆ လုံး)", "OTP code (6 digits)"), true);
+        codeField.setInputType(InputType.TYPE_CLASS_NUMBER);
+
+        String[] labels = {
+                s("Server လိပ်စာ", "Server base URL"),
+                s("Send OTP လမ်းကြောင်း", "Send OTP path"),
+                s("Confirm OTP လမ်းကြောင်း", "Confirm OTP path"),
+                s("ဖုန်းနံပါတ် / Email / ID", "Phone / Email / ID"),
+                s("App key", "App key")};
+        EditText[] fields = {baseField, sendPathField, verifyPathField, idField, keyField};
+        for (int i = 0; i < fields.length; i++) {
+            TextView lab = settingSub(labels[i]);
+            lab.setPadding(0, dp(10), 0, dp(5));
+            content.addView(lab);
+            content.addView(fields[i], new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        final boolean[] keyShown = {false};
+        Button eye = otpButton(s("App key ပြမယ်", "Show app key"), false);
+        LinearLayout.LayoutParams eyeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        eyeLp.setMargins(0, dp(8), 0, 0);
+        eye.setOnClickListener(v -> {
+            keyShown[0] = !keyShown[0];
+            keyField.setInputType(InputType.TYPE_CLASS_TEXT | (keyShown[0]
+                    ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+            eye.setText(keyShown[0]
+                    ? s("App key ဖုံးမယ်", "Hide app key")
+                    : s("App key ပြမယ်", "Show app key"));
+        });
+        content.addView(eye, eyeLp);
+
+        TextView status = new TextView(this);
+        status.setTextColor(MUTED);
+        status.setTextSize(13);
+        status.setTypeface(Typeface.DEFAULT_BOLD);
+        status.setPadding(0, dp(14), 0, dp(6));
+        status.setText(s("အဆင့် ၁ — Send OTP အရင် နှိပ်ပါ",
+                "Step 1 — tap Send OTP first"));
+        content.addView(status);
+
+        TextView output = new TextView(this);
+        output.setTextColor(MUTED);
+        output.setTextSize(12.5f);
+        output.setTypeface(Typeface.MONOSPACE);
+        output.setTextIsSelectable(true);
+        output.setBackground(rounded(CARD, BORDER, 12));
+        output.setPadding(dp(12), dp(10), dp(12), dp(10));
+        output.setText(s("Server အဖြေ ဒီမှာ ပေါ်မယ်", "Server response will appear here"));
+        content.addView(output, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Button sendBtn = otpButton(s("① Send OTP ပို့မယ်", "① Send OTP"), true);
+        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        sendLp.setMargins(0, dp(14), 0, 0);
+        content.addView(sendBtn, sendLp);
+
+        TextView codeLab = settingSub(s("OTP code", "OTP code"));
+        codeLab.setPadding(0, dp(14), 0, dp(5));
+        content.addView(codeLab);
+        content.addView(codeField, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Button confirmBtn = otpButton(s("② Confirm OTP အတည်ပြုမယ်", "② Confirm OTP"), true);
+        LinearLayout.LayoutParams confLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        confLp.setMargins(0, dp(12), 0, 0);
+        content.addView(confirmBtn, confLp);
+
+        Button copyBtn = otpButton(s("Response ကူးမယ်", "Copy response"), false);
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        copyLp.setMargins(0, dp(10), 0, 0);
+        copyBtn.setOnClickListener(v -> copyText("otp-response", output.getText().toString()));
+        content.addView(copyBtn, copyLp);
+
+        Runnable savePrefs = () -> prefs.edit()
+                .putString("otp_base", baseField.getText().toString().trim())
+                .putString("otp_send_path", sendPathField.getText().toString().trim())
+                .putString("otp_verify_path", verifyPathField.getText().toString().trim())
+                .putString("otp_id", idField.getText().toString().trim())
+                .putString("otp_key", keyField.getText().toString().trim())
+                .apply();
+
+        sendBtn.setOnClickListener(v -> {
+            String base = baseField.getText().toString().trim();
+            String path = sendPathField.getText().toString().trim();
+            String id = idField.getText().toString().trim();
+            if (!base.startsWith("http://") && !base.startsWith("https://")) {
+                status.setTextColor(RED_TXT);
+                status.setText(s("⚠️ Server လိပ်စာက https:// နဲ့ စရမယ်",
+                        "⚠️ Server URL must start with https://"));
+                return;
+            }
+            if (id.isEmpty()) {
+                status.setTextColor(RED_TXT);
+                status.setText(s("⚠️ ဖုန်းနံပါတ် / Email အရင် ဖြည့်ပါ",
+                        "⚠️ Enter a phone / email first"));
+                return;
+            }
+            savePrefs.run();
+            String url = base.replaceAll("/+$", "")
+                    + (path.startsWith("/") ? path : "/" + path);
+            sendBtn.setEnabled(false);
+            confirmBtn.setEnabled(false);
+            sendBtn.setText(s("ပို့နေတယ်… ⏳", "Sending… ⏳"));
+            status.setTextColor(MUTED);
+            status.setText(s("Server ကို OTP တောင်းနေတယ်…",
+                    "Asking the server for an OTP…"));
+            try {
+                otpPost(url, keyField.getText().toString(), otpPayload(id, null),
+                        (code, body, ms, error) -> {
+                            sendBtn.setEnabled(true);
+                            confirmBtn.setEnabled(true);
+                            sendBtn.setText(s("① Send OTP ပို့မယ်", "① Send OTP"));
+                            if (error != null) {
+                                status.setTextColor(RED_TXT);
+                                status.setText(s("⚠️ ပို့လို့ မရဘူး — ",
+                                        "⚠️ Could not send — ") + error);
+                                output.setTextColor(MUTED);
+                                output.setText(s("Internet ရှိရဲ့လား၊ Server လိပ်စာ မှန်ရဲ့လား စစ်ကြည့်ပါ",
+                                        "Check your internet and the server URL"));
+                                return;
+                            }
+                            output.setTextColor(TXT);
+                            output.setText(colorizeJson(prettyJson(body)));
+                            String demo = "";
+                            try {
+                                demo = new JSONObject(body).optString("demo_otp", "");
+                            } catch (Exception ignored) {}
+                            if (code >= 200 && code < 300) {
+                                status.setTextColor(GREEN_TXT);
+                                if (!demo.isEmpty()) {
+                                    codeField.setText(demo);
+                                    status.setText(s(
+                                            "✅ OTP ပို့ပြီးပြီ (Status " + code + " • " + ms
+                                                    + "ms) — Demo code ကို အလိုအလျောက် "
+                                                    + "ဖြည့်ပေးထားတယ်၊ Confirm နှိပ်ပါ",
+                                            "✅ OTP sent (Status " + code + " • " + ms
+                                                    + "ms) — demo code filled in, tap Confirm"));
+                                } else {
+                                    status.setText(s(
+                                            "✅ OTP ပို့ပြီးပြီ (Status " + code + " • " + ms
+                                                    + "ms) — ရတဲ့ code ကို ဖြည့်ပြီး Confirm နှိပ်ပါ",
+                                            "✅ OTP sent (Status " + code + " • " + ms
+                                                    + "ms) — enter the code and tap Confirm"));
+                                }
+                            } else {
+                                status.setTextColor(RED_TXT);
+                                status.setText(s(
+                                        "⚠️ OTP ပို့လို့ မရဘူး (Status " + code + " • " + ms
+                                                + "ms) — App key မှန်ရဲ့လား စစ်ကြည့်ပါ",
+                                        "⚠️ Send failed (Status " + code + " • " + ms
+                                                + "ms) — check the app key"));
+                            }
+                        });
+            } catch (Exception e) {
+                sendBtn.setEnabled(true);
+                confirmBtn.setEnabled(true);
+                sendBtn.setText(s("① Send OTP ပို့မယ်", "① Send OTP"));
+                status.setTextColor(RED_TXT);
+                status.setText("⚠️ " + e.getMessage());
+            }
+        });
+
+        confirmBtn.setOnClickListener(v -> {
+            String base = baseField.getText().toString().trim();
+            String path = verifyPathField.getText().toString().trim();
+            String id = idField.getText().toString().trim();
+            String code = codeField.getText().toString().trim();
+            if (id.isEmpty() || code.isEmpty()) {
+                status.setTextColor(RED_TXT);
+                status.setText(s("⚠️ ဖုန်းနံပါတ်နဲ့ OTP code နှစ်ခုလုံး ဖြည့်ပါ",
+                        "⚠️ Enter both the phone/email and the OTP code"));
+                return;
+            }
+            savePrefs.run();
+            String url = base.replaceAll("/+$", "")
+                    + (path.startsWith("/") ? path : "/" + path);
+            sendBtn.setEnabled(false);
+            confirmBtn.setEnabled(false);
+            confirmBtn.setText(s("စစ်နေတယ်… ⏳", "Verifying… ⏳"));
+            status.setTextColor(MUTED);
+            status.setText(s("Code မှန်မမှန် server ကို စစ်ခိုင်းနေတယ်…",
+                    "Asking the server to verify the code…"));
+            try {
+                otpPost(url, keyField.getText().toString(), otpPayload(id, code),
+                        (respCode, body, ms, error) -> {
+                            sendBtn.setEnabled(true);
+                            confirmBtn.setEnabled(true);
+                            confirmBtn.setText(s("② Confirm OTP အတည်ပြုမယ်",
+                                    "② Confirm OTP"));
+                            if (error != null) {
+                                status.setTextColor(RED_TXT);
+                                status.setText(s("⚠️ စစ်လို့ မရဘူး — ",
+                                        "⚠️ Could not verify — ") + error);
+                                return;
+                            }
+                            output.setTextColor(TXT);
+                            output.setText(colorizeJson(prettyJson(body)));
+                            boolean ok = respCode >= 200 && respCode < 300;
+                            try {
+                                JSONObject o = new JSONObject(body);
+                                if (o.has("ok")) ok = ok && o.optBoolean("ok", false);
+                            } catch (Exception ignored) {}
+                            if (ok) {
+                                status.setTextColor(GREEN_TXT);
+                                status.setText(s(
+                                        "✅ OTP မှန်တယ် — Login အောင်မြင်ပြီ (Status "
+                                                + respCode + " • " + ms + "ms) Token ကို "
+                                                + "response ထဲမှာ ကြည့်ပါ",
+                                        "✅ OTP correct — login succeeded (Status "
+                                                + respCode + " • " + ms
+                                                + "ms). See the token in the response"));
+                            } else if (respCode == 401) {
+                                status.setTextColor(RED_TXT);
+                                status.setText(s(
+                                        "❌ OTP မှားတယ် ဒါမှမဟုတ် သက်တမ်းကုန်ပြီ (Status 401) "
+                                                + "— Send OTP ပြန်နှိပ်ပြီး code အသစ် တောင်းပါ",
+                                        "❌ Wrong or expired OTP (Status 401) — "
+                                                + "tap Send OTP again for a new code"));
+                            } else {
+                                status.setTextColor(RED_TXT);
+                                status.setText(s(
+                                        "⚠️ Confirm မအောင်ဘူး (Status " + respCode + " • "
+                                                + ms + "ms) — App key နဲ့ လမ်းကြောင်း စစ်ကြည့်ပါ",
+                                        "⚠️ Confirm failed (Status " + respCode + " • "
+                                                + ms + "ms) — check the app key and path"));
+                            }
+                        });
+            } catch (Exception e) {
+                sendBtn.setEnabled(true);
+                confirmBtn.setEnabled(true);
+                confirmBtn.setText(s("② Confirm OTP အတည်ပြုမယ်", "② Confirm OTP"));
+                status.setTextColor(RED_TXT);
+                status.setText("⚠️ " + e.getMessage());
+            }
+        });
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        sheet.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.78)));
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(sheet).create();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(rounded(PANEL, BORDER, 16));
+            w.setGravity(Gravity.BOTTOM);
+        }
+        dialog.show();
     }
 
     private String prettyJson(String body) {

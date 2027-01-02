@@ -52,7 +52,7 @@ export KEY_PASSWORD=...
 ./build.sh
 ```
 
-This produces `API-Browser-v1.5.0.apk`.
+This produces `API-Browser-v1.5.1.apk`.
 
 ## Signing
 
@@ -92,3 +92,10 @@ Developed by Hein Min Khant ([@Hein-Min-Khant](https://github.com/Hein-Min-Khant
   status + response time + size shown clearly
 - Tester now shows fillable fields for URL query parameters (including
   empty ones like `?q=&page=`) and writes the values back into the URL
+
+## v1.5.1
+
+- **OTP Test** in the Tools tab: test a two-step OTP login flow — send an
+  OTP, then confirm the code and see the token. Server URL, send/verify
+  paths, phone/email and app key are editable and remembered on the device;
+  the demo code returned by a demo server is filled in automatically
